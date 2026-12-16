@@ -15,25 +15,16 @@ Ubuntu LTS 서버 한 대 기준입니다. 서버는 **설치하거나 업데이
 
 ## 1. 코드 받기 (처음 한 번)
 
-저장소가 비공개라 서버에 **읽기 전용 배포 키**를 하나 만듭니다.
+저장소가 공개라 별도 키 없이 받을 수 있습니다.
 
 ```bash
 sudo apt-get update && sudo apt-get install -y git
 sudo useradd --system --create-home --shell /bin/bash itops
 sudo mkdir -p /opt/it-operations-center && sudo chown itops:itops /opt/it-operations-center
-
-# 배포 키 만들기
-sudo -u itops ssh-keygen -t ed25519 -N '' -C it-ops-server -f /home/itops/.ssh/id_ed25519
-sudo cat /home/itops/.ssh/id_ed25519.pub
+sudo -u itops git clone https://github.com/uuoojin99/IT-Operations-Center.git /opt/it-operations-center/repo
 ```
 
-출력된 한 줄을 GitHub 저장소 → **Settings → Deploy keys → Add deploy key**에 붙여 넣습니다. "Allow write access"는 **체크하지 않습니다**(서버는 받기만 합니다).
-
-```bash
-sudo -u itops git clone git@github.com:uuoojin99/IT-Operations-Center.git /opt/it-operations-center/repo
-```
-
-처음 연결할 때 GitHub 서버 확인을 물으면 `yes`를 입력합니다.
+비밀번호, DB 접속 정보 같은 운영 값은 저장소에 넣지 않고 서버의 `/etc/it-operations-center.env`에만 둡니다(설치 스크립트가 만듭니다). 직원 요청과 첨부도 서버 DB와 폴더에만 저장되고 GitHub에는 올라가지 않습니다.
 
 ## 2. 설치
 
