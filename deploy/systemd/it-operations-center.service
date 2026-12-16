@@ -1,0 +1,23 @@
+# /etc/systemd/system/it-operations-center.service
+[Unit]
+Description=IT Operations Center (사내 IT 요청 서비스)
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+Type=simple
+User=itops
+Group=itops
+WorkingDirectory=/opt/it-operations-center/current
+EnvironmentFile=/etc/it-operations-center.env
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/npm run start
+Restart=on-failure
+RestartSec=5
+# 보안 설정: 앱은 첨부 폴더에만 쓸 수 있습니다.
+NoNewPrivileges=true
+ProtectSystem=full
+ReadWritePaths=/var/lib/it-operations-center
+
+[Install]
+WantedBy=multi-user.target
