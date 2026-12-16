@@ -1,107 +1,109 @@
-# 사내 서버 준비와 배포
+# 사내 서버 설치와 업데이트
 
-Ubuntu LTS 서버 한 대 기준입니다. 명령은 관리자 권한(sudo)으로 실행합니다.
+Ubuntu LTS 서버 한 대 기준입니다. 서버는 **설치하거나 업데이트할 때만** GitHub에 연결합니다. 평소에는 GitHub와 연결이 없고, 들어오는 포트를 열 필요도 없습니다.
 
-## 1. 프로그램 설치
+| 할 일 | 명령 | 언제 |
+| --- | --- | --- |
+| 설치 | `sudo /opt/it-operations-center/repo/deploy/install.sh` | 처음 한 번 |
+| 업데이트 | `sudo /opt/it-operations-center/repo/deploy/update.sh` | 새 버전을 올리고 싶을 때 |
+| 되돌리기 | `sudo /opt/it-operations-center/repo/deploy/update.sh --rollback` | 업데이트 후 문제가 있을 때 |
+
+## 0. 서버 준비
+
+- Ubuntu LTS, CPU 2코어, 메모리 4GB, 디스크 100GB 이상
+- 서버에서 `github.com`, `registry.npmjs.org`, `deb.nodesource.com`, Ubuntu 패키지 저장소로 나가는 HTTPS 허용 (설치·업데이트할 때만 씀)
+
+## 1. 코드 받기 (처음 한 번)
+
+저장소가 비공개라 서버에 **읽기 전용 배포 키**를 하나 만듭니다.
 
 ```bash
-# Node.js 22 LTS
-curl -fsSL https://deb.nodesource.com/setup_22.x | sudo bash -
-sudo apt-get install -y nodejs postgresql nginx rsync
-```
-
-## 2. 서비스 계정과 폴더
-
-```bash
+sudo apt-get update && sudo apt-get install -y git
 sudo useradd --system --create-home --shell /bin/bash itops
-sudo mkdir -p /opt/it-operations-center/releases /var/lib/it-operations-center/uploads /var/backups/it-operations-center
-sudo chown -R itops:itops /opt/it-operations-center /var/lib/it-operations-center /var/backups/it-operations-center
+sudo mkdir -p /opt/it-operations-center && sudo chown itops:itops /opt/it-operations-center
+
+# 배포 키 만들기
+sudo -u itops ssh-keygen -t ed25519 -N '' -C it-ops-server -f /home/itops/.ssh/id_ed25519
+sudo cat /home/itops/.ssh/id_ed25519.pub
 ```
 
-## 3. 데이터베이스
+출력된 한 줄을 GitHub 저장소 → **Settings → Deploy keys → Add deploy key**에 붙여 넣습니다. "Allow write access"는 **체크하지 않습니다**(서버는 받기만 합니다).
 
 ```bash
-sudo -u postgres psql -c "CREATE USER itops PASSWORD '긴-비밀번호'"
-sudo -u postgres psql -c "CREATE DATABASE itops OWNER itops"
+sudo -u itops git clone git@github.com:uuoojin99/IT-Operations-Center.git /opt/it-operations-center/repo
 ```
 
-## 4. 설정 파일
+처음 연결할 때 GitHub 서버 확인을 물으면 `yes`를 입력합니다.
 
-`/etc/it-operations-center.env` (권한 600, 소유자 itops):
+## 2. 설치
 
 ```bash
-DATABASE_URL=postgres://itops:긴-비밀번호@127.0.0.1:5432/itops
-UPLOAD_DIR=/var/lib/it-operations-center/uploads
-PORT=3000
-COOKIE_SECURE=false
+sudo /opt/it-operations-center/repo/deploy/install.sh
 ```
+
+스크립트가 차례로 해 줍니다:
+
+1. Node.js 22, PostgreSQL, Nginx 설치
+2. 첨부·백업 폴더 만들기
+3. DB와 설정 파일 `/etc/it-operations-center.env` 만들기 (DB 비밀번호는 무작위로 정해 이 파일에만 저장)
+4. systemd 서비스 등록 (서버를 다시 켜도 자동 시작)
+5. Nginx 설정: 사내 주소를 물어봅니다(모르면 엔터). 사내 IP 대역(10.x, 172.16~31.x, 192.168.x)만 접속 허용
+6. 매일 새벽 2시 30분 백업 예약 (DB + 첨부, 30일 보관)
+7. 첫 빌드와 실행
+8. 첫 관리자 계정 만들기 (아이디, 이름, 비밀번호 입력)
+
+끝나면 직원 화면(`http://서버주소/`)과 담당자 화면(`http://서버주소/staff`) 주소를 알려 줍니다. 다시 실행해도 이미 된 단계는 건너뜁니다.
+
+허용할 IP 대역을 바꾸려면 `/etc/nginx/sites-available/it-operations-center`의 `allow` 줄을 고치고 `sudo nginx -t && sudo systemctl reload nginx`를 실행합니다.
+
+## 3. 업데이트
+
+새 버전이 GitHub main에 합쳐진 뒤, 원하는 때에 서버에서:
 
 ```bash
-sudo chown itops:itops /etc/it-operations-center.env && sudo chmod 600 /etc/it-operations-center.env
+sudo /opt/it-operations-center/repo/deploy/update.sh
 ```
 
-## 5. systemd와 Nginx
+1. GitHub에서 최신 코드를 받습니다. (이미 최신이면 아무것도 하지 않습니다)
+2. 새 폴더에 설치·빌드합니다. 지금 돌고 있는 버전은 건드리지 않습니다.
+3. DB 변경을 적용합니다.
+4. 새 버전으로 바꾸고 재시작한 뒤 응답을 확인합니다.
 
-저장소의 `deploy/` 폴더에 있는 파일을 복사합니다.
+- 2~3단계에서 실패하면 멈추고, **지금 버전이 그대로 계속 돌아갑니다.**
+- 4단계에서 새 버전이 응답하지 않으면 **자동으로 이전 버전으로 되돌립니다.**
+- 특정 버전으로 올리려면 태그나 커밋을 붙입니다: `update.sh v1.0.0`
+- 최근 5개 버전을 `/opt/it-operations-center/releases`에 보관합니다.
+
+업데이트 중 재시작하는 몇 초 동안은 화면이 응답하지 않을 수 있으니, 요청이 적은 시간에 하는 것을 권합니다.
+
+### 되돌리기
 
 ```bash
-sudo cp deploy/systemd/it-operations-center.service /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl enable it-operations-center
-
-sudo cp deploy/nginx/it-operations-center.conf /etc/nginx/sites-available/
-sudo ln -s /etc/nginx/sites-available/it-operations-center /etc/nginx/sites-enabled/
-# server_name과 허용할 사내 IP 대역을 회사에 맞게 고친 뒤
-sudo nginx -t && sudo systemctl reload nginx
+sudo /opt/it-operations-center/repo/deploy/update.sh --rollback
 ```
 
-Nginx가 `X-Real-IP`에 실제 PC IP를 넣어 주므로, 앱은 요청마다 그 IP를 기록합니다. 앱 포트(3000)는 외부에 열지 마세요.
+바로 전 버전으로 돌아갑니다. DB 변경은 되돌리지 않으므로, DB 구조가 바뀐 업데이트였다면 백업으로 복구해야 할 수 있습니다.
 
-러너(itops 계정)가 배포 후 서비스를 다시 시작할 수 있게 허용합니다:
+## 4. 백업과 복구
+
+백업 파일: `/var/backups/it-operations-center/` (`db-날짜.dump`, `uploads-날짜.tar.gz`)
 
 ```bash
-echo 'itops ALL=(root) NOPASSWD: /usr/bin/systemctl restart it-operations-center' | sudo tee /etc/sudoers.d/it-operations-center
-sudo chmod 440 /etc/sudoers.d/it-operations-center
+# 복구 예시
+sudo systemctl stop it-operations-center
+sudo -iu itops bash -c 'set -a; source /etc/it-operations-center.env; pg_restore --clean --if-exists --dbname "$DATABASE_URL" /var/backups/it-operations-center/db-날짜.dump'
+sudo tar -xzf /var/backups/it-operations-center/uploads-날짜.tar.gz -C /var/lib/it-operations-center
+sudo systemctl start it-operations-center
 ```
 
-## 6. GitHub Actions 셀프 호스티드 러너
-
-사내 서버가 GitHub에 먼저 연결하는 방식이라 방화벽에 들어오는 포트를 열 필요가 없습니다. 서버에서 `github.com`으로 나가는 HTTPS만 허용하면 됩니다.
-
-1. GitHub 저장소 → Settings → Actions → Runners → **New self-hosted runner** → Linux를 고릅니다.
-2. 화면에 나오는 명령을 **itops 계정으로** 실행합니다 (`sudo -iu itops`).
-3. `./config.sh` 단계에서 라벨을 물으면 `it-ops`를 입력합니다.
-4. 서비스로 등록합니다: `sudo ./svc.sh install itops && sudo ./svc.sh start`
-
-이제 main 브랜치에 코드가 올라가면:
-
-1. GitHub에서 타입 검사·테스트·빌드를 합니다.
-2. 통과하면 서버의 러너가 `deploy/deploy.sh`를 실행합니다: 새 폴더에 설치·빌드 → DB 변경 적용 → 현재 버전 교체 → 재시작 → `/api/health` 확인.
-3. DB 변경까지 실패하면 돌고 있던 버전을 그대로 두고, 새 버전이 응답하지 않으면 이전 버전으로 되돌립니다.
-
-## 7. 첫 관리자 계정
-
-첫 배포가 끝난 뒤 한 번만 실행합니다.
+## 5. 상태 확인
 
 ```bash
-sudo -iu itops
-cd /opt/it-operations-center/current
-set -a; source /etc/it-operations-center.env; set +a
-npm run create-admin -- 아이디 이름
+sudo systemctl status it-operations-center     # 실행 중인지
+sudo journalctl -u it-operations-center -n 100 # 최근 로그
+curl http://127.0.0.1:3000/api/health          # {"ok":true} 이면 정상
 ```
 
-이후 담당자 계정은 `/staff/admin` 화면에서 추가합니다.
-
-## 8. 백업
-
-```bash
-sudo -iu itops crontab -e
-# 매일 새벽 2시 30분, 30일치 보관
-30 2 * * * /opt/it-operations-center/current/deploy/backup.sh >> /var/backups/it-operations-center/backup.log 2>&1
-```
-
-복구: `pg_restore --clean --dbname "$DATABASE_URL" db-날짜.dump`, 첨부는 `uploads-날짜.tar.gz`를 `/var/lib/it-operations-center`에 풉니다.
-
-## 9. 직원 PC 바로가기
+## 6. 직원 PC 바로가기
 
 사내 DNS에 주소(예: `it.회사도메인`)를 등록하고, 직원 PC 바탕화면에 `http://it.회사도메인/` 바로가기를 배포합니다.

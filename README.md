@@ -25,9 +25,11 @@
 - Next.js 16 (App Router, TypeScript): 화면과 API를 한 프로젝트로
 - PostgreSQL: `db/migrations/*.sql`을 `npm run migrate`로 순서대로 적용
 - 서버: Linux에 Node.js·PostgreSQL·Nginx 직접 설치, systemd로 실행
-- 배포: main에 올리면 GitHub Actions가 검사한 뒤 사내 서버의 셀프 호스티드 러너가 배포
+- 설치: 서버에서 저장소를 받아 `deploy/install.sh` 한 번 실행
+- 업데이트: 필요할 때 서버에서 `deploy/update.sh` 실행 (그때만 GitHub에 연결, 실패하면 이전 버전 유지)
+- GitHub Actions는 PR과 main에서 타입 검사·테스트·빌드만 합니다.
 
-서버 준비와 배포 설정은 [docs/SETUP.md](docs/SETUP.md)에 있습니다.
+설치와 업데이트 방법은 [docs/SETUP.md](docs/SETUP.md)에 있습니다.
 
 ## 내 PC에서 실행
 
