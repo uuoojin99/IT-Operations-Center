@@ -46,6 +46,9 @@ const MENUS = [
   { href: '/staff/inbox', label: '접수함', icon: 'M3 13h5l2 3h4l2-3h5M5 5h14l2 8v6H3v-6z', badge: 'new' as const },
   { href: '/staff/mine', label: '내 업무', icon: 'M9 11l2 2 4-4M4 4h16v16H4z', badge: 'mine' as const },
   { href: '/staff/records', label: '처리 기록', icon: 'M4 6h16M4 12h16M4 18h10' },
+  { href: '/staff/status', label: '현황', icon: 'M4 20V10M10 20V4M16 20v-7M22 20H2' },
+  { href: '/staff/reports', label: '보고서', icon: 'M6 2h9l5 5v15H6zM14 2v6h6M9 13h8M9 17h8' },
+  { href: '/staff/ledger', label: '관리대장', icon: 'M4 4h16v16H4zM4 9h16M9 9v11' },
   { href: '/staff/admin', label: '권한관리', icon: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M17 3.5a4 4 0 0 1 0 7.5M22 21a7 7 0 0 0-4-6.3', adminOnly: true },
 ];
 
@@ -118,7 +121,7 @@ export default function StaffShell({ me, children }: { me: Me; children: React.R
   return (
     <StaffContext.Provider value={{ me, notify, summary }}>
       <div style={{ minHeight: '100vh', display: 'flex', flexWrap: 'wrap', fontSize: 14 }}>
-        <aside style={{ flex: '1 1 220px', background: '#fff', borderRight: '1px solid var(--line)', padding: '20px 12px', display: 'flex', flexDirection: 'column', gap: 4 }}>
+        <aside className="staff-nav" style={{ flex: '1 1 220px', background: '#fff', borderRight: '1px solid var(--line)', padding: '20px 12px', display: 'flex', flexDirection: 'column', gap: 4 }}>
           <div className="row" style={{ gap: 10, fontWeight: 700, fontSize: 16, padding: '0 8px 16px' }}>
             <span style={{ width: 30, height: 30, borderRadius: 8, background: 'var(--ink)', color: '#fff', display: 'grid', placeItems: 'center' }}>
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -154,13 +157,6 @@ export default function StaffShell({ me, children }: { me: Me; children: React.R
                 </Link>
               );
             })}
-            <div className="row muted" style={{ gap: 10, minHeight: 42, padding: '0 10px', flexWrap: 'nowrap' }}>
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M4 4h16v16H4zM4 9h16M9 9v11" />
-              </svg>
-              <span style={{ flex: 1 }}>관리대장</span>
-              <span style={{ fontSize: 11, padding: '1px 6px', borderRadius: 4, background: '#eceef2', color: 'var(--ink-2)' }}>오픈 후</span>
-            </div>
           </nav>
           <div style={{ marginTop: 'auto', paddingTop: 16, borderTop: '1px solid var(--line-soft)' }} className="stack">
             <button type="button" className="btn sm" aria-pressed={soundOn} onClick={toggleSound}>

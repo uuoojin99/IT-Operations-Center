@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { elapsed, fileSize, shortDateTime } from '@/lib/format';
+import { elapsed, fileSize, minutesText, shortDateTime } from '@/lib/format';
 import { formatRequestNumber } from '@/lib/requests';
 
 describe('formatRequestNumber', () => {
@@ -34,5 +34,16 @@ describe('fileSize', () => {
     expect(fileSize(500)).toBe('500B');
     expect(fileSize(248 * 1024)).toBe('248KB');
     expect(fileSize(3.5 * 1024 * 1024)).toBe('3.5MB');
+  });
+});
+
+describe('minutesText', () => {
+  it('분을 읽기 쉬운 말로 바꿉니다', () => {
+    expect(minutesText(null)).toBe('-');
+    expect(minutesText(0.4)).toBe('1분 미만');
+    expect(minutesText(45)).toBe('45분');
+    expect(minutesText(119.7)).toBe('2시간');
+    expect(minutesText(80)).toBe('1시간 20분');
+    expect(minutesText(60 * 36)).toBe('1.5일');
   });
 });

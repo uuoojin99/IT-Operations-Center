@@ -273,10 +273,10 @@ export async function listQueue(view: QueueView, me: StaffUser, filters: QueueFi
     if (filters.typeId) where.push(`r.type_id = ${p(filters.typeId)}`);
     if (filters.assigneeId) where.push(`r.assignee_id = ${p(filters.assigneeId)}`);
     if (filters.from && /^\d{4}-\d{2}-\d{2}$/.test(filters.from)) {
-      where.push(`r.created_at >= (${p(filters.from)}::date AT TIME ZONE 'Asia/Seoul')`);
+      where.push(`r.created_at >= (${p(filters.from)}::date::timestamp AT TIME ZONE 'Asia/Seoul')`);
     }
     if (filters.to && /^\d{4}-\d{2}-\d{2}$/.test(filters.to)) {
-      where.push(`r.created_at < ((${p(filters.to)}::date + 1) AT TIME ZONE 'Asia/Seoul')`);
+      where.push(`r.created_at < ((${p(filters.to)}::date + 1)::timestamp AT TIME ZONE 'Asia/Seoul')`);
     }
     if (filters.q) {
       const like = p(`%${filters.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
