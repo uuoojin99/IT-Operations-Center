@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { chime, desktopNotify, desktopNotifyState, flashTitle, requestDesktopNotify } from '@/lib/alert';
 import { api, errorMessage } from '@/lib/client';
 import { STATUS_LABEL, type Status } from '@/lib/constants';
 import { shortDateTime } from '@/lib/format';
@@ -82,6 +83,35 @@ export function pickRequester(local: StoredRequester | null, ledger: LedgerInfo 
   return { requester: null, source: null };
 }
 
+/** 요청별 마지막 담당자 메시지 시각과 상태. 새로 읽은 목록과 비교해 알림을 띄웁니다. */
+export type Snapshot = Record<number, { memoAt: string; status: Status }>;
+export type News = { kind: 'message' | 'resolved'; request: MyRequest };
+
+export function snapshotOf(requests: MyRequest[]): Snapshot {
+  const snap: Snapshot = {};
+  for (const r of requests) {
+    const memo = r.notes.filter((n) => n.kind === 'memo').at(-1);
+    snap[r.id] = { memoAt: memo?.at ?? '', status: r.status };
+  }
+  return snap;
+}
+
+/** 지난번에 읽은 뒤로 새로 온 담당자 메시지와 해결 완료. 처음 읽을 때(prev 없음)나 새로 생긴 요청은 알리지 않아요. */
+export function findNews(prev: Snapshot | null, requests: MyRequest[]): News[] {
+  if (!prev) return [];
+  const now = snapshotOf(requests);
+  const news: News[] = [];
+  for (const r of requests) {
+    const before = prev[r.id];
+    if (!before) continue;
+    if (now[r.id].memoAt > before.memoAt) news.push({ kind: 'message', request: r });
+    else if (r.status === 'resolved' && before.status !== 'resolved') news.push({ kind: 'resolved', request: r });
+  }
+  return news;
+}
+
+const SOUND_KEY = 'itops.employeeSound';
+
 type Tab = 'new' | 'mine' | 'confirm';
 
 export function statusLabelForRequester(s: Status): string {
@@ -101,12 +131,20 @@ export default function EmployeeApp() {
   const [lookup, setLookup] = useState<{ name: string; ext: string } | null>(null);
   const [listError, setListError] = useState('');
   const [seen, setSeen] = useState<Record<string, string>>({});
+  const [toast, setToast] = useState<{ text: string; requestId: number; goto: Tab } | null>(null);
+  const [focusId, setFocusId] = useState<number | null>(null);
+  const [soundOn, setSoundOn] = useState(true);
+  const [desktop, setDesktop] = useState<string>('unsupported');
+  const snapshot = useRef<Snapshot | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const { requester, source } = useMemo(() => pickRequester(local, meta?.ledger ?? null), [local, meta]);
 
   useEffect(() => {
     setToken(loadToken());
     setLocal(loadRequester());
     setSeen(loadSeen());
+    setSoundOn(localStorage.getItem(SOUND_KEY) !== 'off');
+    setDesktop(desktopNotifyState());
     setReady(true);
     api<Meta>('/api/meta')
       .then(setMeta)
@@ -123,16 +161,47 @@ export default function EmployeeApp() {
       });
       setMine(data.requests);
       setListError('');
+      announce(findNews(snapshot.current, data.requests));
+      snapshot.current = snapshotOf(data.requests);
     } catch (e) {
       setListError(errorMessage(e));
     }
+    // announce는 상태를 바꾸는 함수만 쓰므로 의존성에 넣지 않아도 돼요.
   }, [token, requester, lookup]);
+
+  // 조회 대상이 바뀌면(다른 이름·내선으로 찾기 등) 처음 읽는 것으로 보고 알리지 않아요.
+  useEffect(() => {
+    snapshot.current = null;
+  }, [token, requester?.name, requester?.ext, lookup]);
+
+  function announce(news: News[]) {
+    if (!news.length) return;
+    const first = news.find((n) => n.kind === 'message') ?? news[0];
+    const r = first.request;
+    const text =
+      first.kind === 'message'
+        ? `${r.assigneeName ?? 'IT 담당자'} 님이 메시지를 보냈어요 (${r.number})`
+        : `${r.number} 처리가 끝났어요. 해결됐는지 확인해 주세요.`;
+    if (localStorage.getItem(SOUND_KEY) !== 'off') chime();
+    flashTitle(first.kind === 'message' ? '새 메시지' : '처리 완료');
+    const goto: Tab = first.kind === 'message' ? 'mine' : 'confirm';
+    const open = () => {
+      setTab(goto);
+      setFocusId(r.id);
+      setToast(null);
+    };
+    const body = first.kind === 'message' ? r.notes.filter((n) => n.kind === 'memo').at(-1)?.content ?? '' : text;
+    desktopNotify(first.kind === 'message' ? `IT 담당자 메시지 · ${r.number}` : 'IT 요청 처리 완료', body.slice(0, 120), open);
+    setToast({ text: news.length > 1 ? `${text} 외 ${news.length - 1}건` : text, requestId: r.id, goto });
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(null), 10000);
+  }
 
   useEffect(() => {
     if (!ready) return;
     refresh();
     // 담당자 메시지와 처리 결과를 보려고 새로 읽습니다. 내 요청(대화)을 보고 있을 때는 더 자주 읽어요.
-    const t = setInterval(refresh, tab === 'mine' ? 15000 : 60000);
+    const t = setInterval(refresh, tab === 'mine' ? 10000 : 20000);
     return () => clearInterval(t);
   }, [ready, refresh, tab]);
 
@@ -199,6 +268,24 @@ export default function EmployeeApp() {
               </button>
             ))}
           </nav>
+          <button
+            type="button"
+            className="btn ghost sm"
+            aria-pressed={soundOn}
+            onClick={() => {
+              const next = !soundOn;
+              setSoundOn(next);
+              localStorage.setItem(SOUND_KEY, next ? 'on' : 'off');
+              if (next) chime();
+            }}
+          >
+            {soundOn ? '알림음 켜짐' : '알림음 꺼짐'}
+          </button>
+          {desktop === 'default' && (
+            <button type="button" className="btn ghost sm" onClick={async () => setDesktop((await requestDesktopNotify()) ?? desktopNotifyState())}>
+              윈도우 알림 받기
+            </button>
+          )}
           <a href="/staff/login" className="small" style={{ color: 'var(--sub)' }}>
             IT 담당자 로그인
           </a>
@@ -230,10 +317,27 @@ export default function EmployeeApp() {
             seen={seen}
             onSeen={markSeen}
             onRefresh={refresh}
+            focusId={focusId}
           />
         )}
         {tab === 'confirm' && <ConfirmList requests={mine.filter((r) => r.status === 'resolved')} requesterKey={key} onDone={refresh} />}
       </main>
+      {toast && (
+        <div className="toast row" role="status" style={{ gap: 12, flexWrap: 'nowrap' }}>
+          <span>{toast.text}</span>
+          <button
+            type="button"
+            className="btn sm"
+            onClick={() => {
+              setTab(toast.goto);
+              setFocusId(toast.requestId);
+              setToast(null);
+            }}
+          >
+            보기
+          </button>
+        </div>
+      )}
     </div>
   );
 }

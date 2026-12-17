@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { chime, desktopNotify, desktopNotifyState, flashTitle, requestDesktopNotify } from '@/lib/alert';
 import { api } from '@/lib/client';
 import { ROLE_LABEL, type Role } from '@/lib/constants';
 
@@ -16,30 +17,6 @@ export function useStaff(): Ctx {
   const ctx = useContext(StaffContext);
   if (!ctx) throw new Error('StaffShell 안에서만 쓸 수 있어요.');
   return ctx;
-}
-
-/** 새 요청을 알리는 짧은 소리. 파일 없이 브라우저에서 만듭니다. */
-function chime() {
-  try {
-    const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    const ctx = new AC();
-    [880, 1175].forEach((freq, i) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.frequency.value = freq;
-      osc.type = 'sine';
-      const t = ctx.currentTime + i * 0.18;
-      gain.gain.setValueAtTime(0.0001, t);
-      gain.gain.exponentialRampToValueAtTime(0.25, t + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
-      osc.connect(gain).connect(ctx.destination);
-      osc.start(t);
-      osc.stop(t + 0.32);
-    });
-    setTimeout(() => ctx.close(), 1000);
-  } catch {
-    // 소리를 낼 수 없는 환경이면 화면 알림만 보여 줍니다.
-  }
 }
 
 const MENUS = [
@@ -60,6 +37,7 @@ export default function StaffShell({ me, children }: { me: Me; children: React.R
   const [summary, setSummary] = useState<Summary | null>(null);
   const [toast, setToast] = useState('');
   const [soundOn, setSoundOn] = useState(true);
+  const [desktop, setDesktop] = useState<string>('unsupported');
   const seen = useRef<{ newId: number; replyId: number; messageId: number } | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
@@ -71,6 +49,7 @@ export default function StaffShell({ me, children }: { me: Me; children: React.R
 
   useEffect(() => {
     setSoundOn(localStorage.getItem('itops.sound') !== 'off');
+    setDesktop(desktopNotifyState());
   }, []);
 
   useEffect(() => {
@@ -87,13 +66,14 @@ export default function StaffShell({ me, children }: { me: Me; children: React.R
           const hasMessage = s.latestMessageId > prev.messageId;
           if (hasNew || hasReply || hasMessage) {
             if (localStorage.getItem('itops.sound') !== 'off') chime();
-            notify(
-              hasNew
-                ? '새 요청이 들어왔어요.'
-                : hasReply
-                  ? '요청자가 재요청을 보냈어요. 내 업무를 확인해 주세요.'
-                  : '요청자가 메시지를 보냈어요. 요청의 대화를 확인해 주세요.',
-            );
+            const msg = hasNew
+              ? '새 요청이 들어왔어요.'
+              : hasReply
+                ? '요청자가 재요청을 보냈어요. 내 업무를 확인해 주세요.'
+                : '요청자가 메시지를 보냈어요. 요청의 대화를 확인해 주세요.';
+            notify(msg);
+            flashTitle(hasNew ? '새 요청' : '새 메시지');
+            desktopNotify('IT 업무 센터', msg);
             window.dispatchEvent(new Event('itops:refresh'));
           }
         }
@@ -171,8 +151,13 @@ export default function StaffShell({ me, children }: { me: Me; children: React.R
           </nav>
           <div style={{ marginTop: 'auto', paddingTop: 16, borderTop: '1px solid var(--line-soft)' }} className="stack">
             <button type="button" className="btn sm" aria-pressed={soundOn} onClick={toggleSound}>
-              {soundOn ? '새 요청 알림음 켜짐' : '새 요청 알림음 꺼짐'}
+              {soundOn ? '새 요청·메시지 알림음 켜짐' : '새 요청·메시지 알림음 꺼짐'}
             </button>
+            {desktop === 'default' && (
+              <button type="button" className="btn sm" onClick={async () => setDesktop((await requestDesktopNotify()) ?? desktopNotifyState())}>
+                윈도우 알림 받기
+              </button>
+            )}
             <div className="row" style={{ justifyContent: 'space-between', padding: '0 4px' }}>
               <div>
                 <div style={{ fontWeight: 600 }}>{me.name}</div>
