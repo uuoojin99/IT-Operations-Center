@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { chime, desktopNotify, desktopNotifyState, flashTitle, requestDesktopNotify } from '@/lib/alert';
+import { desktopNotify, desktopNotifyState, flashTitle, requestDesktopNotify } from '@/lib/alert';
 import { api, errorMessage } from '@/lib/client';
 import { STATUS_LABEL, type Status } from '@/lib/constants';
 import { shortDateTime } from '@/lib/format';
@@ -110,8 +110,6 @@ export function findNews(prev: Snapshot | null, requests: MyRequest[]): News[] {
   return news;
 }
 
-const SOUND_KEY = 'itops.employeeSound';
-
 type Tab = 'new' | 'mine' | 'confirm';
 
 export function statusLabelForRequester(s: Status): string {
@@ -133,7 +131,6 @@ export default function EmployeeApp() {
   const [seen, setSeen] = useState<Record<string, string>>({});
   const [toast, setToast] = useState<{ text: string; requestId: number; goto: Tab } | null>(null);
   const [focusId, setFocusId] = useState<number | null>(null);
-  const [soundOn, setSoundOn] = useState(true);
   const [desktop, setDesktop] = useState<string>('unsupported');
   const snapshot = useRef<Snapshot | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -143,7 +140,6 @@ export default function EmployeeApp() {
     setToken(loadToken());
     setLocal(loadRequester());
     setSeen(loadSeen());
-    setSoundOn(localStorage.getItem(SOUND_KEY) !== 'off');
     setDesktop(desktopNotifyState());
     setReady(true);
     api<Meta>('/api/meta')
@@ -182,7 +178,6 @@ export default function EmployeeApp() {
       first.kind === 'message'
         ? `${r.assigneeName ?? 'IT 담당자'} 님이 메시지를 보냈어요 (${r.number})`
         : `${r.number} 처리가 끝났어요. 해결됐는지 확인해 주세요.`;
-    if (localStorage.getItem(SOUND_KEY) !== 'off') chime();
     flashTitle(first.kind === 'message' ? '새 메시지' : '처리 완료');
     const goto: Tab = first.kind === 'message' ? 'mine' : 'confirm';
     const open = () => {
@@ -268,19 +263,6 @@ export default function EmployeeApp() {
               </button>
             ))}
           </nav>
-          <button
-            type="button"
-            className="btn ghost sm"
-            aria-pressed={soundOn}
-            onClick={() => {
-              const next = !soundOn;
-              setSoundOn(next);
-              localStorage.setItem(SOUND_KEY, next ? 'on' : 'off');
-              if (next) chime();
-            }}
-          >
-            {soundOn ? '알림음 켜짐' : '알림음 꺼짐'}
-          </button>
           {desktop === 'default' && (
             <button type="button" className="btn ghost sm" onClick={async () => setDesktop((await requestDesktopNotify()) ?? desktopNotifyState())}>
               윈도우 알림 받기

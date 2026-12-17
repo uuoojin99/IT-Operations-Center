@@ -65,7 +65,8 @@ export default function StaffShell({ me, children }: { me: Me; children: React.R
           const hasReply = s.latestReplyId > prev.replyId;
           const hasMessage = s.latestMessageId > prev.messageId;
           if (hasNew || hasReply || hasMessage) {
-            if (localStorage.getItem('itops.sound') !== 'off') chime();
+            // 소리는 새 요청에만 내고, 재요청·메시지는 화면 알림만 띄웁니다.
+            if (hasNew && localStorage.getItem('itops.sound') !== 'off') chime();
             const msg = hasNew
               ? '새 요청이 들어왔어요.'
               : hasReply
@@ -151,7 +152,7 @@ export default function StaffShell({ me, children }: { me: Me; children: React.R
           </nav>
           <div style={{ marginTop: 'auto', paddingTop: 16, borderTop: '1px solid var(--line-soft)' }} className="stack">
             <button type="button" className="btn sm" aria-pressed={soundOn} onClick={toggleSound}>
-              {soundOn ? '새 요청·메시지 알림음 켜짐' : '새 요청·메시지 알림음 꺼짐'}
+              {soundOn ? '새 요청 알림음 켜짐' : '새 요청 알림음 꺼짐'}
             </button>
             {desktop === 'default' && (
               <button type="button" className="btn sm" onClick={async () => setDesktop((await requestDesktopNotify()) ?? desktopNotifyState())}>
