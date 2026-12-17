@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { ChatInput, ChatThread } from '@/components/Chat';
 import { api, errorMessage } from '@/lib/client';
 import { AUTO_CLOSE_DAYS, EVENT_LABEL, STATUS_LABEL, URGENCIES, URGENCY_LABEL, type Status } from '@/lib/constants';
 import { fileSize, shortDateTime } from '@/lib/format';
@@ -32,7 +33,6 @@ export default function RequestDetail({ id, me, meta, onClose, onChanged, notify
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [panel, setPanel] = useState<'' | 'transfer' | 'resolve'>('');
-  const [memo, setMemo] = useState('');
   const [transfer, setTransfer] = useState({ toStaffId: '', reason: '' });
   const [report, setReport] = useState({ cause: '', actionTaken: '', parts: '', minutes: '' });
 
@@ -322,21 +322,15 @@ export default function RequestDetail({ id, me, meta, onClose, onChanged, notify
         </div>
       )}
 
-      {d.status !== 'closed' && (
-        <form
-          className="row"
-          style={{ flexWrap: 'nowrap', gap: 8 }}
-          onSubmit={async (e) => {
-            e.preventDefault();
-            if (memo.trim() && (await act({ action: 'memo', memo }))) setMemo('');
-          }}
-        >
-          <input className="input" aria-label="처리 메모" value={memo} maxLength={2000} onChange={(e) => setMemo(e.target.value)} placeholder="처리 메모 (요청자에게도 보여요)" />
-          <button type="submit" className="btn sm" style={{ minHeight: 44, flex: 'none', whiteSpace: 'nowrap' }} disabled={busy || !memo.trim()}>
-            추가
-          </button>
-        </form>
-      )}
+      <section className="stack" style={{ gap: 8, padding: 12, borderRadius: 10, border: '1px solid var(--line)' }} aria-label="요청자와 대화">
+        <div style={{ fontSize: 13, fontWeight: 700 }}>요청자와 대화</div>
+        <ChatThread items={d.events} viewer="staff" empty="아직 주고받은 메시지가 없어요. 아래에 쓰면 요청자의 ‘내 요청’ 화면에 보여요." />
+        {d.status !== 'closed' ? (
+          <ChatInput placeholder="요청자에게 보낼 메시지 (Enter로 보내기)" disabled={busy} onSend={(memo) => act({ action: 'memo', memo })} />
+        ) : (
+          <p className="muted small" style={{ margin: 0 }}>종료된 요청이라 더 보낼 수 없어요.</p>
+        )}
+      </section>
 
       <div>
         <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8 }}>처리 이력</div>

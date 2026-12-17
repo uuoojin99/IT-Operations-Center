@@ -29,6 +29,23 @@ export type MyRequest = {
 };
 
 const REQUESTER_KEY = 'itops.requester';
+const SEEN_KEY = 'itops.seenMessages';
+
+/** 요청별로 마지막으로 읽은 담당자 메시지 시각 */
+function loadSeen(): Record<string, string> {
+  try {
+    const v = JSON.parse(localStorage.getItem(SEEN_KEY) ?? '{}');
+    return v && typeof v === 'object' ? v : {};
+  } catch {
+    return {};
+  }
+}
+
+/** 이 요청에 아직 읽지 않은 담당자 메시지가 있는지 */
+export function hasUnread(r: MyRequest, seen: Record<string, string>): boolean {
+  const last = [...r.notes].reverse().find((n) => n.kind === 'memo');
+  return !!last && last.at > (seen[r.id] ?? '');
+}
 const TOKEN_KEY = 'itops.token';
 
 /** 이 PC를 알아보는 임의 값. http 사내망에서도 동작하도록 getRandomValues를 씁니다. */
@@ -83,11 +100,13 @@ export default function EmployeeApp() {
   const [mine, setMine] = useState<MyRequest[]>([]);
   const [lookup, setLookup] = useState<{ name: string; ext: string } | null>(null);
   const [listError, setListError] = useState('');
+  const [seen, setSeen] = useState<Record<string, string>>({});
   const { requester, source } = useMemo(() => pickRequester(local, meta?.ledger ?? null), [local, meta]);
 
   useEffect(() => {
     setToken(loadToken());
     setLocal(loadRequester());
+    setSeen(loadSeen());
     setReady(true);
     api<Meta>('/api/meta')
       .then(setMeta)
@@ -112,10 +131,21 @@ export default function EmployeeApp() {
   useEffect(() => {
     if (!ready) return;
     refresh();
-    // 담당자 메모와 처리 결과를 보려고 1분마다 새로 읽습니다.
-    const t = setInterval(refresh, 60000);
+    // 담당자 메시지와 처리 결과를 보려고 새로 읽습니다. 내 요청(대화)을 보고 있을 때는 더 자주 읽어요.
+    const t = setInterval(refresh, tab === 'mine' ? 15000 : 60000);
     return () => clearInterval(t);
-  }, [ready, refresh]);
+  }, [ready, refresh, tab]);
+
+  const markSeen = useCallback((r: MyRequest) => {
+    const last = [...r.notes].reverse().find((n) => n.kind === 'memo');
+    if (!last) return;
+    setSeen((cur) => {
+      if ((cur[r.id] ?? '') >= last.at) return cur;
+      const next = { ...cur, [r.id]: last.at };
+      localStorage.setItem(SEEN_KEY, JSON.stringify(next));
+      return next;
+    });
+  }, []);
 
   const saveRequester = (r: Requester) => {
     const stored = { ...r, savedAt: new Date().toISOString() };
@@ -124,11 +154,12 @@ export default function EmployeeApp() {
   };
 
   const pendingCount = useMemo(() => mine.filter((r) => r.status === 'resolved').length, [mine]);
+  const unreadCount = useMemo(() => mine.filter((r) => hasUnread(r, seen)).length, [mine, seen]);
   const key = { token, name: lookup?.name ?? requester?.name ?? '', ext: lookup?.ext ?? requester?.ext ?? '' };
 
   const tabs: { id: Tab; label: string; badge?: number }[] = [
     { id: 'new', label: '요청하기' },
-    { id: 'mine', label: '내 요청' },
+    { id: 'mine', label: '내 요청', badge: unreadCount },
     { id: 'confirm', label: '완료 확인', badge: pendingCount },
   ];
 
@@ -195,6 +226,10 @@ export default function EmployeeApp() {
             lookup={lookup}
             onLookup={(l) => setLookup(l)}
             onGoConfirm={() => setTab('confirm')}
+            requesterKey={key}
+            seen={seen}
+            onSeen={markSeen}
+            onRefresh={refresh}
           />
         )}
         {tab === 'confirm' && <ConfirmList requests={mine.filter((r) => r.status === 'resolved')} requesterKey={key} onDone={refresh} />}

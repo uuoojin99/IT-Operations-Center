@@ -7,7 +7,7 @@ import { api } from '@/lib/client';
 import { ROLE_LABEL, type Role } from '@/lib/constants';
 
 export type Me = { id: number; loginId: string; name: string; role: Role };
-type Summary = { newCount: number; mineCount: number; latestNewId: number; latestReplyId: number };
+type Summary = { newCount: number; mineCount: number; latestNewId: number; latestReplyId: number; latestMessageId: number };
 
 type Ctx = { me: Me; notify: (msg: string) => void; summary: Summary | null };
 const StaffContext = createContext<Ctx | null>(null);
@@ -60,7 +60,7 @@ export default function StaffShell({ me, children }: { me: Me; children: React.R
   const [summary, setSummary] = useState<Summary | null>(null);
   const [toast, setToast] = useState('');
   const [soundOn, setSoundOn] = useState(true);
-  const seen = useRef<{ newId: number; replyId: number } | null>(null);
+  const seen = useRef<{ newId: number; replyId: number; messageId: number } | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const notify = useCallback((msg: string) => {
@@ -84,13 +84,24 @@ export default function StaffShell({ me, children }: { me: Me; children: React.R
         if (prev) {
           const hasNew = s.latestNewId > prev.newId;
           const hasReply = s.latestReplyId > prev.replyId;
-          if (hasNew || hasReply) {
+          const hasMessage = s.latestMessageId > prev.messageId;
+          if (hasNew || hasReply || hasMessage) {
             if (localStorage.getItem('itops.sound') !== 'off') chime();
-            notify(hasNew ? '새 요청이 들어왔어요.' : '요청자가 재요청을 보냈어요. 내 업무를 확인해 주세요.');
+            notify(
+              hasNew
+                ? '새 요청이 들어왔어요.'
+                : hasReply
+                  ? '요청자가 재요청을 보냈어요. 내 업무를 확인해 주세요.'
+                  : '요청자가 메시지를 보냈어요. 요청의 대화를 확인해 주세요.',
+            );
             window.dispatchEvent(new Event('itops:refresh'));
           }
         }
-        seen.current = { newId: Math.max(prev?.newId ?? 0, s.latestNewId), replyId: Math.max(prev?.replyId ?? 0, s.latestReplyId) };
+        seen.current = {
+          newId: Math.max(prev?.newId ?? 0, s.latestNewId),
+          replyId: Math.max(prev?.replyId ?? 0, s.latestReplyId),
+          messageId: Math.max(prev?.messageId ?? 0, s.latestMessageId),
+        };
       } catch (e) {
         if ((e as { status?: number }).status === 401) router.replace('/staff/login');
       }

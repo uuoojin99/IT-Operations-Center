@@ -10,7 +10,7 @@ type Actor =
   | { type: 'requester'; name: string }
   | { type: 'system'; name: string };
 
-type EventKind = 'created' | 'taken' | 'transferred' | 'memo' | 'status' | 'updated' | 'requester_reply';
+type EventKind = 'created' | 'taken' | 'transferred' | 'memo' | 'status' | 'updated' | 'requester_reply' | 'requester_message';
 
 function staffActor(me: StaffUser): Actor {
   return { type: 'staff', staffId: me.id, name: me.name };
@@ -161,11 +161,11 @@ export async function listMyRequests(key: RequesterKey): Promise<MyRequest[]> {
     where.params,
   );
   if (!rows.length) return [];
-  // 요청자에게는 담당자 메모와 진행 상황만 보여 줍니다.
+  // 요청자에게는 대화(담당자 메모·요청자 메시지)와 진행 상황만 보여 줍니다.
   const notes = await query<{ request_id: number; created_at: Date; actor_name: string; kind: string; content: string }>(
     `SELECT request_id, created_at, actor_name, kind, content
        FROM request_events
-      WHERE request_id = ANY($1) AND kind IN ('taken', 'memo', 'status', 'requester_reply')
+      WHERE request_id = ANY($1) AND kind IN ('taken', 'memo', 'status', 'requester_reply', 'requester_message')
       ORDER BY created_at`,
     [rows.map((r) => r.id)],
   );
@@ -215,6 +215,22 @@ export async function confirmByRequester(
       );
       await addEvent(db, r.id, actor, 'requester_reply', `재요청: ${answer.reason}`);
     }
+  });
+}
+
+/** 요청자가 진행 중인 요청에 메시지를 남깁니다. 담당자 화면에 알림이 뜹니다. */
+export async function addRequesterMessage(requestId: number, key: RequesterKey, message: string): Promise<void> {
+  await tx(async (db) => {
+    const where = requesterWhere(key, 1);
+    const r = await queryOne<{ id: number; status: Status; requester_name: string }>(
+      `SELECT r.id, r.status, r.requester_name FROM requests r WHERE r.id = $1 AND ${where.sql} FOR UPDATE`,
+      [requestId, ...where.params],
+      db,
+    );
+    if (!r) throw new HttpError(404, '요청을 찾을 수 없어요.');
+    if (r.status === 'closed') throw new HttpError(409, '종료된 요청이에요. 새 요청으로 보내 주세요.');
+    await addEvent(db, r.id, { type: 'requester', name: r.requester_name }, 'requester_message', message);
+    await db.query('UPDATE requests SET updated_at = now() WHERE id = $1', [r.id]);
   });
 }
 
@@ -500,13 +516,17 @@ export async function resolveRequest(id: number, me: StaffUser, report: ReportIn
 
 /** 담당자 화면의 메뉴 숫자와 새 요청·재요청 알림에 쓰는 요약 */
 export async function staffSummary(me: StaffUser) {
-  const row = await queryOne<{ new_count: number; mine_count: number; latest_new_id: number | null; latest_reply_id: string | null }>(
+  const row = await queryOne<{
+    new_count: number; mine_count: number; latest_new_id: number | null; latest_reply_id: string | null; latest_message_id: string | null;
+  }>(
     `SELECT
        (SELECT count(*)::int FROM requests WHERE status = 'new') AS new_count,
        (SELECT count(*)::int FROM requests WHERE status = 'in_progress' AND assignee_id = $1) AS mine_count,
        (SELECT max(id) FROM requests WHERE status = 'new') AS latest_new_id,
        (SELECT max(e.id) FROM request_events e JOIN requests r ON r.id = e.request_id
-         WHERE e.kind = 'requester_reply' AND r.assignee_id = $1 AND r.status = 'in_progress') AS latest_reply_id`,
+         WHERE e.kind = 'requester_reply' AND r.assignee_id = $1 AND r.status = 'in_progress') AS latest_reply_id,
+       (SELECT max(e.id) FROM request_events e JOIN requests r ON r.id = e.request_id
+         WHERE e.kind = 'requester_message' AND (r.assignee_id = $1 OR r.status = 'new')) AS latest_message_id`,
     [me.id],
   );
   return {
@@ -514,5 +534,6 @@ export async function staffSummary(me: StaffUser) {
     mineCount: row?.mine_count ?? 0,
     latestNewId: row?.latest_new_id ?? 0,
     latestReplyId: Number(row?.latest_reply_id ?? 0),
+    latestMessageId: Number(row?.latest_message_id ?? 0),
   };
 }
