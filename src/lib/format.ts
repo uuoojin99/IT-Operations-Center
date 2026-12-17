@@ -43,3 +43,17 @@ export function fileSize(bytes: number): string {
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)}KB`;
   return `${(bytes / 1024 / 1024).toFixed(1)}MB`;
 }
+
+/** 분 → '1시간 20분', '2.5일' */
+export function minutesText(min: number | null | undefined): string {
+  if (min === null || min === undefined) return '-';
+  if (min < 1) return '1분 미만';
+  const total = Math.round(min);
+  if (total < 60) return `${total}분`;
+  if (total < 60 * 24) {
+    const h = Math.floor(total / 60);
+    const m = total % 60;
+    return m ? `${h}시간 ${m}분` : `${h}시간`;
+  }
+  return `${(min / 60 / 24).toFixed(1)}일`;
+}

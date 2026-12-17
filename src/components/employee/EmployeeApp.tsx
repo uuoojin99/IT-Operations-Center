@@ -9,7 +9,11 @@ import MyRequests from './MyRequests';
 import ConfirmList from './ConfirmList';
 
 export type Requester = { name: string; dept: string; ext: string; location: string };
-export type Meta = { types: { id: number; name: string; description: string }[]; departments: string[]; ip: string };
+export type LedgerInfo = Requester & { updatedAt: string };
+export type Meta = { types: { id: number; name: string; description: string }[]; departments: string[]; ip: string; ledger: LedgerInfo | null };
+/** 요청자 정보를 어디서 가져왔는지: 관리대장, 이 PC에 저장한 값, 없음 */
+export type RequesterSource = 'ledger' | 'local' | null;
+type StoredRequester = Requester & { savedAt: string };
 export type MyRequest = {
   id: number;
   number: string;
@@ -38,16 +42,27 @@ function loadToken(): string {
   return t;
 }
 
-function loadRequester(): Requester | null {
+function loadRequester(): StoredRequester | null {
   try {
     const v = JSON.parse(localStorage.getItem(REQUESTER_KEY) ?? 'null');
     if (v && typeof v.name === 'string' && typeof v.dept === 'string') {
-      return { name: v.name, dept: v.dept, ext: v.ext ?? '', location: v.location ?? '' };
+      return { name: v.name, dept: v.dept, ext: v.ext ?? '', location: v.location ?? '', savedAt: typeof v.savedAt === 'string' ? v.savedAt : '' };
     }
   } catch {
     // 저장값이 깨졌으면 새로 입력받습니다.
   }
   return null;
+}
+
+/**
+ * 관리대장과 이 PC에 저장한 정보 중 무엇을 미리 채울지 고릅니다.
+ * 관리대장이 더 최근에 고쳐졌으면 관리대장을, 직원이 그 뒤에 직접 고쳤으면 직원이 고친 값을 씁니다.
+ */
+export function pickRequester(local: StoredRequester | null, ledger: LedgerInfo | null): { requester: Requester | null; source: RequesterSource } {
+  const strip = (r: Requester): Requester => ({ name: r.name, dept: r.dept, ext: r.ext, location: r.location });
+  if (ledger && (!local || !local.savedAt || local.savedAt < ledger.updatedAt)) return { requester: strip(ledger), source: 'ledger' };
+  if (local) return { requester: strip(local), source: 'local' };
+  return { requester: null, source: null };
 }
 
 type Tab = 'new' | 'mine' | 'confirm';
@@ -62,16 +77,17 @@ export default function EmployeeApp() {
   const [tab, setTab] = useState<Tab>('new');
   const [ready, setReady] = useState(false);
   const [token, setToken] = useState('');
-  const [requester, setRequester] = useState<Requester | null>(null);
+  const [local, setLocal] = useState<StoredRequester | null>(null);
   const [meta, setMeta] = useState<Meta | null>(null);
   const [metaError, setMetaError] = useState('');
   const [mine, setMine] = useState<MyRequest[]>([]);
   const [lookup, setLookup] = useState<{ name: string; ext: string } | null>(null);
   const [listError, setListError] = useState('');
+  const { requester, source } = useMemo(() => pickRequester(local, meta?.ledger ?? null), [local, meta]);
 
   useEffect(() => {
     setToken(loadToken());
-    setRequester(loadRequester());
+    setLocal(loadRequester());
     setReady(true);
     api<Meta>('/api/meta')
       .then(setMeta)
@@ -102,8 +118,9 @@ export default function EmployeeApp() {
   }, [ready, refresh]);
 
   const saveRequester = (r: Requester) => {
-    localStorage.setItem(REQUESTER_KEY, JSON.stringify(r));
-    setRequester(r);
+    const stored = { ...r, savedAt: new Date().toISOString() };
+    localStorage.setItem(REQUESTER_KEY, JSON.stringify(stored));
+    setLocal(stored);
   };
 
   const pendingCount = useMemo(() => mine.filter((r) => r.status === 'resolved').length, [mine]);
@@ -164,6 +181,7 @@ export default function EmployeeApp() {
             meta={meta}
             token={token}
             requester={requester}
+            source={source}
             onSaveRequester={saveRequester}
             onSubmitted={() => refresh()}
             onGoMine={() => setTab('mine')}

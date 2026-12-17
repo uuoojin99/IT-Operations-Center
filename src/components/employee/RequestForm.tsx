@@ -4,12 +4,13 @@ import { useEffect, useRef, useState } from 'react';
 import { errorMessage } from '@/lib/client';
 import { MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES } from '@/lib/constants';
 import { fileSize } from '@/lib/format';
-import type { Meta, Requester } from './EmployeeApp';
+import type { Meta, Requester, RequesterSource } from './EmployeeApp';
 
 type Props = {
   meta: Meta | null;
   token: string;
   requester: Requester | null;
+  source: RequesterSource;
   onSaveRequester: (r: Requester) => void;
   onSubmitted: () => void;
   onGoMine: () => void;
@@ -17,7 +18,7 @@ type Props = {
 
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
 
-export default function RequestForm({ meta, token, requester, onSaveRequester, onSubmitted, onGoMine }: Props) {
+export default function RequestForm({ meta, token, requester, source, onSaveRequester, onSubmitted, onGoMine }: Props) {
   const [typeId, setTypeId] = useState('');
   const [content, setContent] = useState('');
   const [files, setFiles] = useState<File[]>([]);
@@ -27,6 +28,19 @@ export default function RequestForm({ meta, token, requester, onSaveRequester, o
   const [sending, setSending] = useState(false);
   const [done, setDone] = useState<{ number: string; typeName: string; content: string } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const touched = useRef(false);
+
+  // 관리대장 정보는 화면이 뜬 뒤에 도착합니다. 직원이 아직 손대지 않았으면 그 값으로 채웁니다.
+  useEffect(() => {
+    if (touched.current || !requester) return;
+    setInfo(requester);
+    setEditInfo(false);
+  }, [requester]);
+
+  const setField = (k: keyof Requester, v: string) => {
+    touched.current = true;
+    setInfo((cur) => ({ ...cur, [k]: v }));
+  };
 
   const type = meta?.types.find((t) => String(t.id) === typeId);
   const infoOk = info.name.trim() && info.dept.trim();
@@ -222,25 +236,27 @@ export default function RequestForm({ meta, token, requester, onSaveRequester, o
               <div className="stack" style={{ gap: 10 }}>
                 <label className="field">
                   <span>이름</span>
-                  <input className="input" value={info.name} maxLength={50} onChange={(e) => setInfo({ ...info, name: e.target.value })} autoComplete="name" />
+                  <input className="input" value={info.name} maxLength={50} onChange={(e) => setField('name', e.target.value)} autoComplete="name" />
                 </label>
                 <label className="field">
                   <span>부서</span>
-                  <input className="input" list="dept-list" value={info.dept} maxLength={50} onChange={(e) => setInfo({ ...info, dept: e.target.value })} />
+                  <input className="input" list="dept-list" value={info.dept} maxLength={50} onChange={(e) => setField('dept', e.target.value)} />
                   <datalist id="dept-list">
                     {meta?.departments.map((d) => <option key={d} value={d} />)}
                   </datalist>
                 </label>
                 <label className="field">
                   <span>내선번호</span>
-                  <input className="input" inputMode="numeric" value={info.ext} maxLength={20} onChange={(e) => setInfo({ ...info, ext: e.target.value })} />
+                  <input className="input" inputMode="numeric" value={info.ext} maxLength={20} onChange={(e) => setField('ext', e.target.value)} />
                 </label>
                 <label className="field">
                   <span>자리 위치</span>
-                  <input className="input" value={info.location} maxLength={100} placeholder="예: 3층 B-12" onChange={(e) => setInfo({ ...info, location: e.target.value })} />
+                  <input className="input" value={info.location} maxLength={100} placeholder="예: 3층 B-12" onChange={(e) => setField('location', e.target.value)} />
                 </label>
                 <p className="muted small" style={{ margin: 0 }}>
-                  이 PC에 저장되어 다음 요청부터 자동으로 채워집니다.
+                  {source === 'ledger'
+                    ? '바꾼 정보는 이 PC에 저장되고, IT 담당자가 확인한 뒤 관리대장에도 반영돼요.'
+                    : '이 PC에 저장되어 다음 요청부터 자동으로 채워집니다.'}
                 </p>
               </div>
             ) : (
@@ -256,7 +272,9 @@ export default function RequestForm({ meta, token, requester, onSaveRequester, o
                   <dd>{info.location || '-'}</dd>
                 </dl>
                 <p className="muted small" style={{ margin: '12px 0 0' }}>
-                  이 PC에 저장된 정보예요. 다음 요청부터 자동으로 채워집니다.
+                  {source === 'ledger'
+                    ? 'IT 관리대장에 등록된 이 자리 정보예요. 다르면 ‘변경’을 눌러 고쳐 주세요.'
+                    : '이 PC에 저장된 정보예요. 다음 요청부터 자동으로 채워집니다.'}
                 </p>
               </>
             )}
