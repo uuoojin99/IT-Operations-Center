@@ -57,3 +57,9 @@ export function minutesText(min: number | null | undefined): string {
   }
   return `${(min / 60 / 24).toFixed(1)}일`;
 }
+
+/** '2026-12-17'에서 n일 앞뒤 날짜 */
+export function shiftDay(day: string, n: number): string {
+  const d = new Date(Date.parse(`${day}T00:00:00Z`) + n * 86400000);
+  return d.toISOString().slice(0, 10);
+}
