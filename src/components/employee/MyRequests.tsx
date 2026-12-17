@@ -17,16 +17,22 @@ type Props = {
   seen: Record<string, string>;
   onSeen: (r: MyRequest) => void;
   onRefresh: () => Promise<void>;
+  /** 알림의 '보기'를 누르면 이 요청을 열어요. */
+  focusId?: number | null;
 };
 
 const STEPS = ['접수', '처리 중', '해결 완료', '확인 완료'];
 const STEP_INDEX = { new: 0, in_progress: 1, resolved: 2, closed: 3 } as const;
 
-export default function MyRequests({ requests, error, requester, lookup, onLookup, onGoConfirm, requesterKey, seen, onSeen, onRefresh }: Props) {
+export default function MyRequests({ requests, error, requester, lookup, onLookup, onGoConfirm, requesterKey, seen, onSeen, onRefresh, focusId }: Props) {
   const [sendError, setSendError] = useState('');
   const [selId, setSelId] = useState<number | null>(null);
   const [name, setName] = useState(lookup?.name ?? requester?.name ?? '');
   const [ext, setExt] = useState(lookup?.ext ?? requester?.ext ?? '');
+
+  useEffect(() => {
+    if (focusId) setSelId(focusId);
+  }, [focusId]);
 
   useEffect(() => {
     if (requests.length && !requests.some((r) => r.id === selId)) setSelId(requests[0].id);
