@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isValidIp, parseLedgerText, requesterDiff, toCsv } from '@/lib/ledger-shared';
+import { isValidIp, parseLedgerText, requesterDiff, sortLedger, toCsv } from '@/lib/ledger-shared';
 import { pickRequester } from '@/components/employee/EmployeeApp';
 
 describe('parseLedgerText', () => {
@@ -60,5 +60,20 @@ describe('pickRequester', () => {
   });
   it('관리대장이 더 최근에 고쳐졌으면 관리대장을 씁니다', () => {
     expect(pickRequester({ ...local, savedAt: '2026-12-09T00:00:00.000Z' }, ledger).requester?.dept).toBe('재무팀');
+  });
+});
+
+describe('sortLedger', () => {
+  const row = (ip: string, dept: string, requestCount = 0) => ({ ip, name: '', dept, ext: '', location: '', memo: '', requestCount, updatedAt: '' });
+  const rows = [row('10.0.0.10', '재무팀', 1), row('10.0.0.9', '', 5), row('10.0.0.2', '개발팀', 3)];
+  it('IP는 숫자 순서로 정렬합니다', () => {
+    expect(sortLedger(rows, 'ip', 'asc').map((r) => r.ip)).toEqual(['10.0.0.2', '10.0.0.9', '10.0.0.10']);
+    expect(sortLedger(rows, 'ip', 'desc').map((r) => r.ip)).toEqual(['10.0.0.10', '10.0.0.9', '10.0.0.2']);
+  });
+  it('빈 칸은 내림차순에서도 맨 아래에 둡니다', () => {
+    expect(sortLedger(rows, 'dept', 'desc').map((r) => r.dept)).toEqual(['재무팀', '개발팀', '']);
+  });
+  it('요청 수로 정렬합니다', () => {
+    expect(sortLedger(rows, 'requestCount', 'desc').map((r) => r.requestCount)).toEqual([5, 3, 1]);
   });
 });

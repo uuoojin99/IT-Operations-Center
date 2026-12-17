@@ -14,8 +14,11 @@ export async function listStaff(): Promise<StaffAccount[]> {
   return rows.map((r) => ({ id: r.id, loginId: r.login_id, name: r.name, role: r.role, active: r.active, openCount: r.open_count }));
 }
 
+const LOGIN_ID_RE = /^[a-zA-Z0-9._-]{3,40}$/;
+const LOGIN_ID_RULE = '아이디는 영문, 숫자, . _ - 로 3~40자예요.';
+
 export async function createStaff(input: { loginId: string; name: string; password: string; role: string }): Promise<void> {
-  if (!/^[a-zA-Z0-9._-]{3,40}$/.test(input.loginId)) throw new HttpError(400, '아이디는 영문, 숫자, . _ - 로 3~40자예요.');
+  if (!LOGIN_ID_RE.test(input.loginId)) throw new HttpError(400, LOGIN_ID_RULE);
   if (input.password.length < 8) throw new HttpError(400, '비밀번호는 8자 이상이어야 해요.');
   if (!isRole(input.role)) throw new HttpError(400, '역할을 다시 골라 주세요.');
   const exists = await queryOne('SELECT 1 FROM staff WHERE login_id = $1', [input.loginId]);
@@ -28,7 +31,7 @@ export async function createStaff(input: { loginId: string; name: string; passwo
 export async function updateStaff(
   id: number,
   me: StaffUser,
-  change: { name?: string; role?: string; active?: boolean; password?: string },
+  change: { name?: string; loginId?: string; role?: string; active?: boolean; password?: string },
 ): Promise<void> {
   await tx(async (db) => {
     // 관리자 수를 세는 동안 다른 변경이 끼어들지 않게 잠급니다.
@@ -43,6 +46,13 @@ export async function updateStaff(
     }
     if (change.active === false && id === me.id) throw new HttpError(400, '내 계정은 끌 수 없어요.');
     if (change.name) await db.query('UPDATE staff SET name = $2 WHERE id = $1', [id, change.name]);
+    if (change.loginId !== undefined) {
+      if (!LOGIN_ID_RE.test(change.loginId)) throw new HttpError(400, LOGIN_ID_RULE);
+      const dup = await queryOne('SELECT 1 FROM staff WHERE login_id = $1 AND id <> $2', [change.loginId, id], db);
+      if (dup) throw new HttpError(409, '이미 있는 아이디예요.');
+      // 아이디만 바뀌고 비밀번호와 로그인 상태는 그대로예요. 다음 로그인부터 새 아이디를 써요.
+      await db.query('UPDATE staff SET login_id = $2 WHERE id = $1', [id, change.loginId]);
+    }
     if (change.role) await db.query('UPDATE staff SET role = $2 WHERE id = $1', [id, change.role]);
     if (change.active !== undefined) await db.query('UPDATE staff SET active = $2 WHERE id = $1', [id, change.active]);
     if (change.password !== undefined) {

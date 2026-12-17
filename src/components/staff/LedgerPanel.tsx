@@ -3,7 +3,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, errorMessage } from '@/lib/client';
 import { shortDateTime } from '@/lib/format';
-import { FIELD_LABEL, LEDGER_COLUMNS, parseLedgerText, type LedgerFields, type RequesterInfo } from '@/lib/ledger-shared';
+import {
+  FIELD_LABEL, LEDGER_COLUMNS, parseLedgerText, sortLedger,
+  type LedgerFields, type LedgerSortKey, type RequesterInfo,
+} from '@/lib/ledger-shared';
 import { useStaff } from './StaffShell';
 
 type Entry = LedgerFields & {
@@ -25,6 +28,18 @@ const FIELDS: { key: keyof LedgerFields; label: string; max: number; flex: strin
   { key: 'memo', label: '메모', max: 200, flex: '2 1 140px', placeholder: '장비, 비고 등' },
 ];
 
+const SORT_COLUMNS: { key: LedgerSortKey; label: string }[] = [
+  { key: 'ip', label: 'IP' },
+  { key: 'name', label: '이름' },
+  { key: 'dept', label: '부서' },
+  { key: 'ext', label: '내선' },
+  { key: 'location', label: '자리' },
+  { key: 'memo', label: '메모' },
+  { key: 'requestCount', label: '요청' },
+  { key: 'updatedAt', label: '최근 수정' },
+];
+const SORT_STORE = 'itops.ledgerSort';
+
 export default function LedgerPanel() {
   const { notify } = useStaff();
   const [entries, setEntries] = useState<Entry[]>([]);
@@ -40,6 +55,23 @@ export default function LedgerPanel() {
   const [editId, setEditId] = useState<number | null>(null);
   const [edit, setEdit] = useState<LedgerFields>(EMPTY);
   const [busy, setBusy] = useState(false);
+  const [sort, setSort] = useState<{ key: LedgerSortKey; dir: 'asc' | 'desc' }>({ key: 'dept', dir: 'asc' });
+
+  // 마지막으로 고른 정렬을 기억합니다.
+  useEffect(() => {
+    try {
+      const v = JSON.parse(localStorage.getItem(SORT_STORE) ?? 'null');
+      if (v && SORT_COLUMNS.some((c) => c.key === v.key) && (v.dir === 'asc' || v.dir === 'desc')) setSort(v);
+    } catch {
+      // 저장값이 깨졌으면 기본 정렬
+    }
+  }, []);
+
+  const toggleSort = (key: LedgerSortKey) => {
+    const next = { key, dir: sort.key === key && sort.dir === 'asc' ? ('desc' as const) : ('asc' as const) };
+    setSort(next);
+    localStorage.setItem(SORT_STORE, JSON.stringify(next));
+  };
 
   const load = useCallback(async () => {
     try {
@@ -64,6 +96,7 @@ export default function LedgerPanel() {
   const parsed = useMemo(() => parseLedgerText(bulkText), [bulkText]);
   const existingIps = useMemo(() => new Set(entries.map((e) => e.ip)), [entries]);
   const suggestions = entries.filter((e) => e.suggestion);
+  const sorted = useMemo(() => sortLedger(entries, sort.key, sort.dir), [entries, sort]);
 
   const act = async (fn: () => Promise<unknown>, done: string) => {
     setBusy(true);
@@ -360,21 +393,34 @@ export default function LedgerPanel() {
         <table className="table" style={{ minWidth: 880 }}>
           <thead>
             <tr>
-              <th scope="col">IP</th>
-              <th scope="col">이름</th>
-              <th scope="col">부서</th>
-              <th scope="col">내선</th>
-              <th scope="col">자리</th>
-              <th scope="col">메모</th>
-              <th scope="col">요청</th>
-              <th scope="col">최근 수정</th>
+              {SORT_COLUMNS.map((c) => {
+                const on = sort.key === c.key;
+                return (
+                  <th key={c.key} scope="col" aria-sort={on ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'} style={{ padding: 0 }}>
+                    <button
+                      type="button"
+                      onClick={() => toggleSort(c.key)}
+                      title={`${c.label} 기준 ${on && sort.dir === 'asc' ? '내림차순' : '오름차순'} 정렬`}
+                      style={{
+                        display: 'flex', alignItems: 'center', gap: 4, width: '100%', padding: '10px 12px', border: 'none', background: 'none',
+                        font: 'inherit', fontWeight: on ? 700 : 600, color: on ? 'var(--accent)' : 'inherit', whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {c.label}
+                      <span aria-hidden="true" style={{ fontSize: 11, opacity: on ? 1 : 0.35 }}>
+                        {on ? (sort.dir === 'asc' ? '▲' : '▼') : '▲▼'}
+                      </span>
+                    </button>
+                  </th>
+                );
+              })}
               <th scope="col" style={{ width: 150 }}>
                 <span className="sr-only">고치기</span>
               </th>
             </tr>
           </thead>
           <tbody>
-            {entries.map((e) =>
+            {sorted.map((e) =>
               editId === e.id ? (
                 <tr key={e.id} className="selected">
                   {FIELDS.map((f) => (

@@ -1,9 +1,10 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { EVENT_LABEL } from '@/lib/constants';
+import { ChatInput, ChatThread } from '@/components/Chat';
+import { api, errorMessage } from '@/lib/client';
 import { shortDateTime } from '@/lib/format';
-import { statusLabelForRequester, type MyRequest, type Requester } from './EmployeeApp';
+import { hasUnread, statusLabelForRequester, type MyRequest, type Requester } from './EmployeeApp';
 
 type Props = {
   requests: MyRequest[];
@@ -12,12 +13,17 @@ type Props = {
   lookup: { name: string; ext: string } | null;
   onLookup: (l: { name: string; ext: string } | null) => void;
   onGoConfirm: () => void;
+  requesterKey: { token: string; name: string; ext: string };
+  seen: Record<string, string>;
+  onSeen: (r: MyRequest) => void;
+  onRefresh: () => Promise<void>;
 };
 
 const STEPS = ['접수', '처리 중', '해결 완료', '확인 완료'];
 const STEP_INDEX = { new: 0, in_progress: 1, resolved: 2, closed: 3 } as const;
 
-export default function MyRequests({ requests, error, requester, lookup, onLookup, onGoConfirm }: Props) {
+export default function MyRequests({ requests, error, requester, lookup, onLookup, onGoConfirm, requesterKey, seen, onSeen, onRefresh }: Props) {
+  const [sendError, setSendError] = useState('');
   const [selId, setSelId] = useState<number | null>(null);
   const [name, setName] = useState(lookup?.name ?? requester?.name ?? '');
   const [ext, setExt] = useState(lookup?.ext ?? requester?.ext ?? '');
@@ -28,6 +34,24 @@ export default function MyRequests({ requests, error, requester, lookup, onLooku
 
   const sel = requests.find((r) => r.id === selId) ?? null;
   const step = sel ? STEP_INDEX[sel.status] : 0;
+
+  // 대화를 열어 둔 요청은 읽은 것으로 표시합니다.
+  useEffect(() => {
+    if (sel) onSeen(sel);
+  }, [sel, onSeen]);
+
+  const sendMessage = async (message: string) => {
+    if (!sel) return false;
+    setSendError('');
+    try {
+      await api(`/api/my-requests/${sel.id}/messages`, { method: 'POST', json: { ...requesterKey, message } });
+      await onRefresh();
+      return true;
+    } catch (e) {
+      setSendError(errorMessage(e));
+      return false;
+    }
+  };
 
   return (
     <>
@@ -56,6 +80,11 @@ export default function MyRequests({ requests, error, requester, lookup, onLooku
                         <button type="button" className="linkish" style={{ color: 'var(--accent)', fontWeight: 600, textDecoration: 'underline' }} onClick={() => setSelId(r.id)}>
                           {r.number}
                         </button>
+                        {r.id !== selId && hasUnread(r, seen) && (
+                          <span className="chip st-new" style={{ marginLeft: 6, fontSize: 11 }}>
+                            새 메시지
+                          </span>
+                        )}
                       </td>
                       <td>
                         <div style={{ fontWeight: 600 }}>{r.typeName}</div>
@@ -134,25 +163,24 @@ export default function MyRequests({ requests, error, requester, lookup, onLooku
               <dt>등록</dt>
               <dd>{shortDateTime(sel.createdAt)}</dd>
             </dl>
-            <div>
-              <h3 style={{ fontSize: 14, marginBottom: 8 }}>진행 메모</h3>
-              {sel.notes.length ? (
-                <ul style={{ margin: 0, padding: 0, listStyle: 'none' }} className="stack">
-                  {sel.notes.map((n, i) => (
-                    <li key={i} style={{ padding: '10px 12px', borderRadius: 8, background: 'var(--bg)', fontSize: 14 }}>
-                      <div className="muted" style={{ fontSize: 12, marginBottom: 2 }}>
-                        {shortDateTime(n.at)} · {n.by} · {EVENT_LABEL[n.kind] ?? n.kind}
-                      </div>
-                      <div style={{ whiteSpace: 'pre-wrap' }}>{n.content}</div>
-                    </li>
-                  ))}
-                </ul>
+            <section className="stack" style={{ gap: 8 }} aria-label="담당자와 대화">
+              <h3 style={{ fontSize: 14 }}>담당자와 대화</h3>
+              <ChatThread
+                items={sel.notes}
+                viewer="requester"
+                empty="아직 대화가 없어요. 궁금한 점이나 추가로 알릴 내용을 남기면 담당자 화면에 바로 알림이 가요."
+              />
+              {sel.status !== 'closed' ? (
+                <ChatInput placeholder="담당자에게 보낼 메시지 (Enter로 보내기)" onSend={sendMessage} />
               ) : (
-                <p className="muted small" style={{ margin: 0 }}>
-                  아직 담당자 메모가 없어요. 담당자가 가져가면 여기에 표시됩니다.
+                <p className="muted small" style={{ margin: 0 }}>종료된 요청이에요. 문제가 다시 생기면 새 요청을 보내 주세요.</p>
+              )}
+              {sendError && (
+                <p className="alert error small" role="alert" style={{ margin: 0 }}>
+                  {sendError}
                 </p>
               )}
-            </div>
+            </section>
             {sel.status === 'resolved' && (
               <button type="button" className="btn primary" onClick={onGoConfirm}>
                 완료 확인하기

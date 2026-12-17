@@ -63,7 +63,7 @@ export default function AdminPanel() {
       <div>
         <h1 style={{ fontSize: 24 }}>권한관리</h1>
         <p className="muted" style={{ margin: '4px 0 0' }}>
-          담당자 계정과 역할, 직원 화면에 보이는 요청 유형과 부서 목록을 관리해요.
+          담당자 계정과 역할, 직원 화면에 보이는 요청 유형과 부서 목록을 관리해요. 이름과 아이디는 칸을 눌러 고치면 바로 저장돼요.
         </p>
       </div>
       {error && (
@@ -126,8 +126,37 @@ export default function AdminPanel() {
           <tbody>
             {staff.map((s) => (
               <tr key={s.id}>
-                <th scope="row" style={{ fontWeight: 600 }}>{s.name}</th>
-                <td className="muted">{s.loginId}</td>
+                <th scope="row" style={{ fontWeight: 600 }}>
+                  <input
+                    key={s.name}
+                    className="input"
+                    aria-label={`${s.name} 이름`}
+                    defaultValue={s.name}
+                    maxLength={50}
+                    style={{ height: 36, fontWeight: 600 }}
+                    onBlur={async (e) => {
+                      const v = e.target.value.trim();
+                      if (!v || v === s.name) return void (e.target.value = s.name);
+                      if (!(await patchStaff(s.id, { name: v }, '이름을 바꿨어요.'))) e.target.value = s.name;
+                    }}
+                  />
+                </th>
+                <td>
+                  <input
+                    key={s.loginId}
+                    className="input"
+                    aria-label={`${s.name} 아이디`}
+                    defaultValue={s.loginId}
+                    maxLength={40}
+                    autoComplete="off"
+                    style={{ height: 36 }}
+                    onBlur={async (e) => {
+                      const v = e.target.value.trim();
+                      if (!v || v === s.loginId) return void (e.target.value = s.loginId);
+                      if (!(await patchStaff(s.id, { loginId: v }, `아이디를 ${v}(으)로 바꿨어요. 다음 로그인부터 새 아이디를 써요.`))) e.target.value = s.loginId;
+                    }}
+                  />
+                </td>
                 <td>
                   <select className="select" aria-label={`${s.name} 역할`} value={s.role} onChange={(e) => patchStaff(s.id, { role: e.target.value }, '역할을 바꿨어요.')} style={{ height: 36 }}>
                     <option value="agent">{ROLE_LABEL.agent}</option>

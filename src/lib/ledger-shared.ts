@@ -107,3 +107,35 @@ export function toCsv(header: readonly string[], rows: (string | number | null |
   };
   return '\uFEFF' + [header, ...rows].map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n';
 }
+
+export type LedgerSortKey = 'ip' | 'name' | 'dept' | 'ext' | 'location' | 'memo' | 'requestCount' | 'updatedAt';
+type Sortable = LedgerFields & { requestCount: number; updatedAt: string };
+
+/** IP를 숫자 순서로 비교할 수 있는 값 (10.0.0.9 < 10.0.0.10) */
+function ipKey(ip: string): string {
+  if (ip.includes(':')) return `z${ip}`;
+  return ip.split('.').map((p) => p.padStart(3, '0')).join('.');
+}
+
+const collator = new Intl.Collator('ko', { numeric: true, sensitivity: 'base' });
+
+/**
+ * 관리대장 정렬. 빈 칸은 방향과 상관없이 항상 맨 아래에 둡니다.
+ * 값이 같으면 IP 순서로 정렬합니다.
+ */
+export function sortLedger<T extends Sortable>(rows: T[], key: LedgerSortKey, dir: 'asc' | 'desc'): T[] {
+  const sign = dir === 'asc' ? 1 : -1;
+  return [...rows].sort((a, b) => {
+    if (key === 'requestCount') {
+      const d = (a.requestCount - b.requestCount) * sign;
+      if (d) return d;
+    } else {
+      const av = key === 'ip' ? ipKey(a.ip) : String(a[key] ?? '');
+      const bv = key === 'ip' ? ipKey(b.ip) : String(b[key] ?? '');
+      if (!av !== !bv) return av ? -1 : 1;
+      const d = collator.compare(av, bv) * sign;
+      if (d) return d;
+    }
+    return ipKey(a.ip) < ipKey(b.ip) ? -1 : ipKey(a.ip) > ipKey(b.ip) ? 1 : 0;
+  });
+}

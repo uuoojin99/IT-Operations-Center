@@ -26,10 +26,11 @@ export const EVENT_LABEL: Record<string, string> = {
   created: '접수',
   taken: '가져가기',
   transferred: '담당자 변경',
-  memo: '메모',
+  memo: '담당자 메시지',
   status: '상태 변경',
   updated: '수정',
   requester_reply: '요청자 답변',
+  requester_message: '요청자 메시지',
 };
 
 /** 해결 완료 후 요청자 확인이 없으면 자동 종료하기까지의 일수 */
