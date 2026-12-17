@@ -227,3 +227,76 @@ export async function periodReport(fromRaw: string, toRaw: string): Promise<Peri
     daily: daily.map((d) => ({ date: d.day, created: d.created, resolved: d.resolved })),
   };
 }
+
+/* ------------------------------------------------------------------ */
+/* 일일: 하루를 골라 시간대별 흐름과 그날 요청 목록                         */
+/* ------------------------------------------------------------------ */
+
+export type DailyDetail = {
+  date: string;
+  counts: { created: number; resolved: number; closed: number; open: number; workMinutes: number; ratingAvg: number | null };
+  hourly: { date: string; created: number; resolved: number }[];
+  requests: {
+    id: number; number: string; createdAt: string; typeName: string; urgency: Urgency; requesterName: string; requesterDept: string;
+    assigneeName: string | null; status: Status; resolvedAt: string | null; cause: string | null; action: string | null; minutes: number | null;
+  }[];
+};
+
+/** 그날(한국 시간) 접수했거나 해결한 요청. 시간대 차트는 '09'처럼 두 자리 시각을 date 칸에 넣어요. */
+export async function dailyDetail(dateRaw: string): Promise<DailyDetail> {
+  const { from: date } = checkPeriod(dateRaw, dateRaw);
+  await autoCloseResolved();
+  const start = `($1::date::timestamp AT TIME ZONE ${KST})`;
+  const end = `(($1::date + 1)::timestamp AT TIME ZONE ${KST})`;
+  const inDay = (col: string) => `(${col} >= ${start} AND ${col} < ${end})`;
+  const [c, hourly, rows] = await Promise.all([
+    queryOne<{ created: number; resolved: number; closed: number; open: number; work_minutes: number; rating_avg: string | null }>(
+      `SELECT count(*) FILTER (WHERE ${inDay('r.created_at')})::int AS created,
+              count(*) FILTER (WHERE ${inDay('r.resolved_at')})::int AS resolved,
+              count(*) FILTER (WHERE ${inDay('r.closed_at')})::int AS closed,
+              count(*) FILTER (WHERE ${inDay('r.created_at')} AND r.status IN ('new', 'in_progress'))::int AS open,
+              coalesce(sum(rp.minutes) FILTER (WHERE ${inDay('r.resolved_at')}), 0)::int AS work_minutes,
+              avg(r.rating) FILTER (WHERE ${inDay('r.closed_at')}) AS rating_avg
+         FROM requests r LEFT JOIN reports rp ON rp.request_id = r.id`,
+      [date],
+    ),
+    query<{ hour: number; created: number; resolved: number }>(
+      `SELECT h AS hour,
+              (SELECT count(*)::int FROM requests r WHERE ${inDay('r.created_at')}
+                 AND extract(hour FROM r.created_at AT TIME ZONE ${KST}) = h) AS created,
+              (SELECT count(*)::int FROM requests r WHERE ${inDay('r.resolved_at')}
+                 AND extract(hour FROM r.resolved_at AT TIME ZONE ${KST}) = h) AS resolved
+         FROM generate_series(0, 23) AS h ORDER BY h`,
+      [date],
+    ),
+    query<{
+      id: number; number: string; created_at: Date; type_name: string; urgency: Urgency; requester_name: string; requester_dept: string;
+      assignee_name: string | null; status: Status; resolved_at: Date | null; cause: string | null; action: string | null; minutes: number | null;
+    }>(
+      `SELECT r.id, r.number, r.created_at, t.name AS type_name, r.urgency, r.requester_name, r.requester_dept,
+              s.name AS assignee_name, r.status, r.resolved_at, rp.cause, rp.action, rp.minutes
+         FROM requests r JOIN request_types t ON t.id = r.type_id
+         LEFT JOIN staff s ON s.id = r.assignee_id LEFT JOIN reports rp ON rp.request_id = r.id
+        WHERE ${inDay('r.created_at')} OR ${inDay('r.resolved_at')}
+        ORDER BY r.created_at
+        LIMIT 500`,
+      [date],
+    ),
+  ]);
+  return {
+    date,
+    counts: {
+      created: c?.created ?? 0, resolved: c?.resolved ?? 0, closed: c?.closed ?? 0, open: c?.open ?? 0,
+      workMinutes: c?.work_minutes ?? 0, ratingAvg: round1(c?.rating_avg ?? null),
+    },
+    // 업무 시간이 아닌 새벽 시간대는 요청이 있을 때만 보여 줍니다.
+    hourly: hourly
+      .filter((h) => (h.hour >= 7 && h.hour <= 20) || h.created || h.resolved)
+      .map((h) => ({ date: String(h.hour).padStart(2, '0'), created: h.created, resolved: h.resolved })),
+    requests: rows.map((r) => ({
+      id: r.id, number: r.number, createdAt: r.created_at.toISOString(), typeName: r.type_name, urgency: r.urgency,
+      requesterName: r.requester_name, requesterDept: r.requester_dept, assigneeName: r.assignee_name, status: r.status,
+      resolvedAt: r.resolved_at?.toISOString() ?? null, cause: r.cause, action: r.action, minutes: r.minutes,
+    })),
+  };
+}

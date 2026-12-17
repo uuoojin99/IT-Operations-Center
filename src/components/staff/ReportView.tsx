@@ -3,9 +3,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, errorMessage } from '@/lib/client';
 import { STATUS_LABEL, STATUSES, type Status } from '@/lib/constants';
-import { isoDate, minutesText } from '@/lib/format';
+import { isoDate, minutesText, shiftDay } from '@/lib/format';
 import { toCsv } from '@/lib/ledger-shared';
 import { BarList, DailyChart, Stat } from './Charts';
+import { DayRequestTable, HourlySection, type Daily } from './DailyParts';
 
 type Group = { name: string; count: number; resolved: number; avgResolveMin: number | null };
 type Report = {
@@ -33,7 +34,10 @@ function presets(): { id: string; label: string; from: string; to: string }[] {
   const pm = m === 1 ? 12 : m - 1;
   const minus = (days: number) => isoDate(new Date(Date.now() - days * 86400000));
   const q = Math.floor((m - 1) / 3);
+  const yesterday = shiftDay(today, -1);
   return [
+    { id: 'today', label: '오늘', from: today, to: today },
+    { id: 'yesterday', label: '어제', from: yesterday, to: yesterday },
     { id: 'month', label: '이번 달', from: `${y}-${pad(m)}-01`, to: today },
     { id: 'prev', label: '지난달', from: `${py}-${pad(pm)}-01`, to: `${py}-${pad(pm)}-${pad(lastDay(py, pm))}` },
     { id: 'week', label: '최근 7일', from: minus(6), to: today },
@@ -53,13 +57,20 @@ export default function ReportView() {
   });
   const [form, setForm] = useState(range);
   const [r, setR] = useState<Report | null>(null);
+  const [daily, setDaily] = useState<Daily | null>(null);
+  const single = !!r && r.from === r.to && daily?.date === r.from;
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      setR(await api<Report>(`/api/staff/report?${new URLSearchParams(range)}`));
+      const [rep, day] = await Promise.all([
+        api<Report>(`/api/staff/report?${new URLSearchParams(range)}`),
+        range.from === range.to ? api<Daily>(`/api/staff/daily?date=${range.from}`) : Promise.resolve(null),
+      ]);
+      setR(rep);
+      setDaily(day);
       setError('');
     } catch (e) {
       setError(errorMessage(e));
@@ -93,11 +104,17 @@ export default function ReportView() {
     add('담당자별', ['담당자', '맡은 요청', '해결', '평균 가져가기(분)', '평균 해결(분)', '작업 시간(분)', '평균 만족도'],
       r.byStaff.map((s) => [s.name, s.handled, s.resolved, s.avgTakeMin, s.avgResolveMin, s.workMinutes, s.ratingAvg]));
     add('자주 요청한 자리 (3건 이상)', ['IP', '요청', '이름', '부서', '자리', '유형'], r.repeatIps.map((x) => [x.ip, x.count, x.name, x.dept, x.location, x.types]));
-    add('날짜별', ['날짜', '접수', '해결'], r.daily.map((d) => [d.date, d.created, d.resolved]));
+    if (daily && daily.date === r.from && r.from === r.to) {
+      add('시간대별', ['시각', '접수', '해결'], daily.hourly.map((h) => [`${Number(h.date)}시`, h.created, h.resolved]));
+      add('그날 접수·해결한 요청', ['요청번호', '접수 시각', '유형', '긴급도', '요청자', '부서', '담당자', '상태', '해결 시각', '원인', '조치', '작업(분)'],
+        daily.requests.map((x) => [x.number, x.createdAt, x.typeName, x.urgency, x.requesterName, x.requesterDept, x.assigneeName, x.status, x.resolvedAt, x.cause, x.action, x.minutes]));
+    } else {
+      add('날짜별', ['날짜', '접수', '해결'], r.daily.map((d) => [d.date, d.created, d.resolved]));
+    }
     const blob = new Blob(['\uFEFF' + blocks.join('\r\n')], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `IT요청보고서_${r.from}_${r.to}.csv`;
+    a.download = r.from === r.to ? `IT요청_일일보고서_${r.from}.csv` : `IT요청보고서_${r.from}_${r.to}.csv`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
@@ -107,9 +124,9 @@ export default function ReportView() {
     <div className="stack" style={{ gap: 18 }}>
       <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-end' }}>
         <div>
-          <h1 style={{ fontSize: 24 }}>보고서</h1>
+          <h1 style={{ fontSize: 24 }}>{r && r.from === r.to ? `일일 보고서 · ${r.from}` : '보고서'}</h1>
           <p className="muted" style={{ margin: '4px 0 0' }}>
-            {r ? `${r.from} ~ ${r.to} 접수된 요청 기준` : '기간을 골라 요청 처리 결과를 모아 봐요.'}
+            {r ? (r.from === r.to ? '이날 접수된 요청 기준 (아래 목록은 이날 해결한 요청도 포함)' : `${r.from} ~ ${r.to} 접수된 요청 기준`) : '기간을 골라 요청 처리 결과를 모아 봐요.'}
           </p>
         </div>
         <div className="row no-print">
@@ -172,13 +189,17 @@ export default function ReportView() {
             <Stat label="평균 만족도" value={t.ratingAvg === null ? '-' : `${t.ratingAvg}점`} sub={`응답 ${t.ratingCount}건 / 5점 만점`} />
           </div>
 
-          <section className="card stack">
-            <h2 style={{ fontSize: 16 }}>날짜별 접수·해결</h2>
-            <DailyChart days={r.daily} />
-            <p className="muted small" style={{ margin: 0 }}>
-              상태: {STATUSES.map((s) => `${STATUS_LABEL[s]} ${r.byStatus.find((x) => x.status === s)?.count ?? 0}건`).join(' · ')}
-            </p>
-          </section>
+          {single && daily ? (
+            <HourlySection d={daily} />
+          ) : (
+            <section className="card stack">
+              <h2 style={{ fontSize: 16 }}>날짜별 접수·해결</h2>
+              <DailyChart days={r.daily} />
+            </section>
+          )}
+          <p className="muted small" style={{ margin: 0 }}>
+            상태: {STATUSES.map((s) => `${STATUS_LABEL[s]} ${r.byStatus.find((x) => x.status === s)?.count ?? 0}건`).join(' · ')}
+          </p>
 
           <div className="split">
             <section className="card main stack">
@@ -252,6 +273,7 @@ export default function ReportView() {
             </table>
             {!r.repeatIps.length && <p className="empty">3건 이상 요청한 자리가 없어요.</p>}
           </section>
+          {single && daily && <DayRequestTable d={daily} />}
         </>
       )}
     </div>

@@ -31,14 +31,26 @@ export function BarList({ items, unit = '건', empty = '자료가 없어요.' }:
 }
 
 /** 날짜별 접수·해결 건수 묶음 막대. 막대에 마우스를 올리면 숫자가 보여요. */
-export function DailyChart({ days, height = 140 }: { days: { date: string; created: number; resolved: number }[]; height?: number }) {
+export function DailyChart({
+  days,
+  height = 140,
+  label = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8))}`,
+  every,
+}: {
+  days: { date: string; created: number; resolved: number }[];
+  height?: number;
+  /** 가로축 글자. 기본은 날짜(12/17), 시간대 차트는 '9시' 등 */
+  label?: (key: string) => string;
+  /** 가로축 글자를 몇 칸마다 쓸지 */
+  every?: number;
+}) {
   const [hover, setHover] = useState<number | null>(null);
   if (!days.length) return null;
   const max = Math.max(1, ...days.map((d) => Math.max(d.created, d.resolved)));
   const step = max <= 5 ? 1 : Math.ceil(max / 4);
   const top = Math.ceil(max / step) * step;
   const ticks = Array.from({ length: Math.floor(top / step) + 1 }, (_, i) => i * step);
-  const labelEvery = Math.ceil(days.length / 10);
+  const labelEvery = every ?? Math.ceil(days.length / 10);
   const h = days[hover ?? -1];
   return (
     <figure style={{ margin: 0 }}>
@@ -46,7 +58,7 @@ export function DailyChart({ days, height = 140 }: { days: { date: string; creat
         <Legend color={SERIES.created} label="접수" />
         <Legend color={SERIES.resolved} label="해결" />
         <span className="muted" style={{ marginLeft: 'auto', minHeight: 20 }} aria-live="polite">
-          {h ? `${h.date.slice(5).replace('-', '/')} · 접수 ${h.created}건 · 해결 ${h.resolved}건` : ''}
+          {h ? `${label(h.date)} · 접수 ${h.created}건 · 해결 ${h.resolved}건` : ''}
         </span>
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: '28px 1fr', gap: 6 }}>
@@ -91,7 +103,7 @@ export function DailyChart({ days, height = 140 }: { days: { date: string; creat
           <div style={{ display: 'flex', gap: 2, marginTop: 4 }} aria-hidden="true">
             {days.map((d, i) => (
               <span key={d.date} className="muted" style={{ flex: 1, textAlign: 'center', fontSize: 11, whiteSpace: 'nowrap', overflow: 'visible' }}>
-                {i % labelEvery === 0 || i === days.length - 1 ? `${Number(d.date.slice(5, 7))}/${Number(d.date.slice(8))}` : ''}
+                {i % labelEvery === 0 || i === days.length - 1 ? label(d.date) : ''}
               </span>
             ))}
           </div>

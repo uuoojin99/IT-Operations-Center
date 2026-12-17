@@ -109,6 +109,8 @@ dl.kv dd { margin: 0; }
 
 /* 보고서 인쇄: 메뉴와 버튼은 빼고 내용만 */
 @media print {
+  /* 브라우저는 인쇄할 때 배경색을 빼는 게 기본이라 막대그래프가 사라집니다. 색을 그대로 인쇄하게 합니다. */
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   body { background: #fff; }
   .no-print, .staff-nav, .toast { display: none !important; }
   .card, .table-wrap { break-inside: avoid; }

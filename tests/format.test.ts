@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { elapsed, fileSize, minutesText, shortDateTime } from '@/lib/format';
+import { elapsed, fileSize, minutesText, shiftDay, shortDateTime } from '@/lib/format';
 import { formatRequestNumber } from '@/lib/requests';
 
 describe('formatRequestNumber', () => {
@@ -45,5 +45,12 @@ describe('minutesText', () => {
     expect(minutesText(119.7)).toBe('2시간');
     expect(minutesText(80)).toBe('1시간 20분');
     expect(minutesText(60 * 36)).toBe('1.5일');
+  });
+});
+
+describe('shiftDay', () => {
+  it('달과 해를 넘겨 날짜를 옮깁니다', () => {
+    expect(shiftDay('2026-12-31', 1)).toBe('2027-01-01');
+    expect(shiftDay('2026-03-01', -1)).toBe('2026-02-28');
   });
 });

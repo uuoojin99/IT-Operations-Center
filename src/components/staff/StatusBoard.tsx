@@ -4,8 +4,9 @@ import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { api, errorMessage } from '@/lib/client';
 import { DELAY_MINUTES, URGENCY_LABEL, type Urgency } from '@/lib/constants';
-import { elapsed, shortDateTime } from '@/lib/format';
+import { elapsed, isoDate, shiftDay, shortDateTime } from '@/lib/format';
 import { BarList, DailyChart, Stat } from './Charts';
+import { DailyStats, DayRequestTable, HourlySection, type Daily } from './DailyParts';
 
 type Board = {
   counts: { waiting: number; delayed: number; inProgress: number; awaitingConfirm: number; todayCreated: number; todayResolved: number; todayClosed: number };
@@ -19,8 +20,21 @@ export default function StatusBoard() {
   const [b, setB] = useState<Board | null>(null);
   const [error, setError] = useState('');
   const [at, setAt] = useState('');
+  const [day, setDay] = useState(() => isoDate(new Date()));
+  const [daily, setDaily] = useState<Daily | null>(null);
+  const [dailyError, setDailyError] = useState('');
+
+  const loadDaily = useCallback(async () => {
+    try {
+      setDaily(await api<Daily>(`/api/staff/daily?date=${day}`));
+      setDailyError('');
+    } catch (e) {
+      setDailyError(errorMessage(e));
+    }
+  }, [day]);
 
   const load = useCallback(async () => {
+    loadDaily();
     try {
       setB(await api<Board>('/api/staff/status'));
       setAt(new Date().toISOString());
@@ -28,7 +42,7 @@ export default function StatusBoard() {
     } catch (e) {
       setError(errorMessage(e));
     }
-  }, []);
+  }, [loadDaily]);
 
   useEffect(() => {
     load();
@@ -109,6 +123,40 @@ export default function StatusBoard() {
               <BarList items={b.openByType.map((t) => ({ label: t.name, value: t.count }))} empty="남은 요청이 없어요." />
             </section>
           </div>
+
+          <section className="stack" style={{ gap: 14, marginTop: 8 }} aria-label="일일 현황">
+            <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-end' }}>
+              <div>
+                <h2 style={{ fontSize: 20 }}>일일 현황</h2>
+                <p className="muted small" style={{ margin: '2px 0 0' }}>하루를 골라 그날 접수·해결한 요청과 시간대별 흐름을 봐요.</p>
+              </div>
+              <div className="row">
+                <button type="button" className="btn sm" onClick={() => setDay(shiftDay(day, -1))}>
+                  ◀ 전날
+                </button>
+                <input className="input" type="date" aria-label="날짜" value={day} max={isoDate(new Date())} onChange={(e) => e.target.value && setDay(e.target.value)} style={{ height: 36, width: 160 }} />
+                <button
+                  type="button"
+                  className="btn sm"
+                  disabled={day >= isoDate(new Date())}
+                  onClick={() => setDay(shiftDay(day, 1))}
+                >
+                  다음날 ▶
+                </button>
+                <button type="button" className="btn sm" onClick={() => setDay(isoDate(new Date()))} disabled={day === isoDate(new Date())}>
+                  오늘
+                </button>
+              </div>
+            </div>
+            {dailyError && <p className="alert error">{dailyError}</p>}
+            {daily && daily.date === day && (
+              <>
+                <DailyStats d={daily} />
+                <HourlySection d={daily} />
+                <DayRequestTable d={daily} />
+              </>
+            )}
+          </section>
         </>
       )}
     </div>
