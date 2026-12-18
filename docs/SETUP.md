@@ -7,6 +7,7 @@ Ubuntu LTS 서버 한 대 기준입니다. 서버는 **설치하거나 업데이
 | 설치 | `sudo /opt/it-operations-center/repo/deploy/install.sh` | 처음 한 번 |
 | 업데이트 | `sudo /opt/it-operations-center/repo/deploy/update.sh` | 새 버전을 올리고 싶을 때 |
 | 되돌리기 | `sudo /opt/it-operations-center/repo/deploy/update.sh --rollback` | 업데이트 후 문제가 있을 때 |
+| https 켜기 | `sudo /opt/it-operations-center/repo/deploy/enable-https.sh <서버 주소...>` | 윈도우 알림을 쓰고 싶을 때 ([HTTPS.md](HTTPS.md)) |
 
 ## 0. 서버 준비
 
@@ -98,3 +99,13 @@ curl http://127.0.0.1:3000/api/health          # {"ok":true} 이면 정상
 ## 6. 직원 PC 바로가기
 
 사내 DNS에 주소(예: `it.회사도메인`)를 등록하고, 직원 PC 바탕화면에 `http://it.회사도메인/` 바로가기를 배포합니다.
+
+## 7. https 적용 (선택)
+
+윈도우 알림 팝업을 쓰려면 https로 접속해야 합니다. 사내 인증기관이 없어도 서버에서 루트 인증서를 만들어 쓸 수 있습니다.
+
+```bash
+sudo /opt/it-operations-center/repo/deploy/enable-https.sh 192.168.0.10 it.company.local   # 직원이 접속할 주소 모두
+```
+
+직원 PC에 루트 인증서를 배포하는 방법(GPO)과 방화벽, 갱신은 [HTTPS.md](HTTPS.md)를 보세요.
