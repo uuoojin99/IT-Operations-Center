@@ -7,7 +7,7 @@ Ubuntu LTS 서버 한 대 기준입니다. 서버는 **설치하거나 업데이
 | 설치 | `sudo /opt/it-operations-center/repo/deploy/install.sh` | 처음 한 번 |
 | 업데이트 | `sudo /opt/it-operations-center/repo/deploy/update.sh` | 새 버전을 올리고 싶을 때 |
 | 되돌리기 | `sudo /opt/it-operations-center/repo/deploy/update.sh --rollback` | 업데이트 후 문제가 있을 때 |
-| https 켜기 | `sudo /opt/it-operations-center/repo/deploy/enable-https.sh <서버 주소...>` | 윈도우 알림을 쓰고 싶을 때 ([HTTPS.md](HTTPS.md)) |
+| https 켜기 | `sudo /opt/it-operations-center/repo/deploy/enable-https.sh` | 설치 때 켜지 않았거나 주소를 바꿀 때 ([HTTPS.md](HTTPS.md)) |
 
 ## 0. 서버 준비
 
@@ -43,8 +43,9 @@ sudo /opt/it-operations-center/repo/deploy/install.sh
 6. 매일 새벽 2시 30분 백업 예약 (DB + 첨부, 30일 보관)
 7. 첫 빌드와 실행
 8. 첫 관리자 계정 만들기 (아이디, 이름, 비밀번호 입력)
+9. https 켜기: "https를 켤까요?"에서 엔터면 서버 주소를 찾아 인증서를 만들고 https로 바꿉니다. 직원 PC는 `http://서버주소/ca/`에서 인증서를 한 번 설치합니다. ([HTTPS.md](HTTPS.md))
 
-끝나면 직원 화면(`http://서버주소/`)과 담당자 화면(`http://서버주소/staff`) 주소를 알려 줍니다. 다시 실행해도 이미 된 단계는 건너뜁니다.
+끝나면 직원 화면(`https://서버주소/`)과 담당자 화면(`https://서버주소/staff`) 주소를 알려 줍니다(https를 건너뛰면 `http://`). 다시 실행해도 이미 된 단계는 건너뜁니다.
 
 허용할 IP 대역을 바꾸려면 `/etc/nginx/sites-available/it-operations-center`의 `allow` 줄을 고치고 `sudo nginx -t && sudo systemctl reload nginx`를 실행합니다.
 
@@ -102,10 +103,10 @@ curl http://127.0.0.1:3000/api/health          # {"ok":true} 이면 정상
 
 ## 7. https 적용 (선택)
 
-윈도우 알림 팝업을 쓰려면 https로 접속해야 합니다. 사내 인증기관이 없어도 서버에서 루트 인증서를 만들어 쓸 수 있습니다.
+윈도우 알림 팝업을 쓰려면 https로 접속해야 합니다. 설치 때 https를 켜지 않았다면 나중에 이 한 줄로 켭니다. 사내 인증기관이 없어도 됩니다.
 
 ```bash
-sudo /opt/it-operations-center/repo/deploy/enable-https.sh 192.168.0.10 it.company.local   # 직원이 접속할 주소 모두
+sudo /opt/it-operations-center/repo/deploy/enable-https.sh   # 서버 주소를 찾아 물어봄
 ```
 
 직원 PC에 루트 인증서를 배포하는 방법(GPO)과 방화벽, 갱신은 [HTTPS.md](HTTPS.md)를 보세요.
